@@ -14,6 +14,8 @@ docker run --rm -v "$PWD:/repo" hub.omnitrustregistry.com/ilm/connector-check ch
 
 The image includes `helm`, which the check uses to render the chart the descriptor declares. It runs as the non-root user with uid 65532, so `init` and `project --write` through a bind mount need `--user "$(id -u):$(id -g)"` to be able to write into the repository.
 
+The image is published from release 1.0.0 on. Before that, build it from this repository with `docker build -t connector-check .` and run `connector-check` in place of the image name.
+
 ## Commands
 
 ```text

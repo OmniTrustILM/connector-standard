@@ -151,7 +151,7 @@ The machine-readable definition is `schema/connector.v1.schema.json`; DESC-001 v
 
 - `apiVersion` identifies the format. Within `v1` the format only grows: tools ignore unknown fields, and keep unknown capability codes for display.
 - Rules are versioned separately from the format. A repository pins the rules version it is checked against with `--rules`; a newer, stricter rule does not apply to it until it moves to the newer version.
-- `metadata.id` never changes once published. It equals the product id the connector reports at `/v2/info`, so an existing id is adopted as it is, even when it differs from the repository name.
+- `metadata.id` never changes once published. It equals the product id the connector reports at `/v2/info`, so an existing id is adopted as it is, even when it differs from the repository name. A connector may change the id it reports once, before it is first published in the catalog, for example to replace a package name with a product id. A connector that serves only the v1 API reports no id and picks a short one, usually its repository name.
 
 ### `metadata`
 
@@ -183,6 +183,8 @@ The machine-readable definition is `schema/connector.v1.schema.json`; DESC-001 v
 What the connector does, readable without running it. It is a defined projection of what the connector reports, not a copy of the response; [projection.md](projection.md) defines it.
 
 `connector-check check --url <base url>` compares the block with the running image, and `connector-check project --url <base url> --write .` writes it from the running image. Keep what the publisher states (name, description, requirements) apart from this block, which holds observed facts only.
+
+`GET /v1` and `GET /v2/info` answer the same under every valid configuration and without credentials: they describe the connector, not an installation. Start the connector with any configuration it starts with to probe it. The probe trusts the system's certificate authorities and presents no client certificate, so a connector that serves these endpoints only over mutual TLS or with a private certificate authority cannot be probed.
 
 ### `spec.compatibility` (required)
 
@@ -261,6 +263,8 @@ At least one of `kubernetes` and `external`.
 
 A parameter cannot place a value anywhere else.
 
+These four binds are all of v1. A ConfigMap or CA-bundle bind, a Secret name taken from a chart value, the values of an `enum`, and parameters or sizing for one of several sidecars are not part of v1. They can be added later as optional fields, which keeps existing descriptors valid.
+
 ### Sensitive information
 
 Checked by connector-check: DESC-004 (a `secret: true` parameter binds to a usable `secretRef` or `secretFile` and has no `default`). Not checked by connector-check: the other points below.
@@ -274,7 +278,7 @@ Sensitive values never appear in Helm values, operator manifests, the descriptor
 
 ## The deploy folder
 
-Checked by connector-check: DEPLOY-001 to DEPLOY-004 (chart name, operator manifest, rendered chart, and resources against `spec.sizing`). Not checked by connector-check: the table of configurable areas and the note on what a chart cannot do; they are requirements on how you build the chart and the manifest.
+Checked by connector-check: DEPLOY-001 to DEPLOY-004 (chart name, operator manifest, rendered chart, and resources against `spec.sizing`). Not checked by connector-check: the table of configurable areas and the note on what a chart cannot do; they are requirements on how you build the chart and the manifest. DEPLOY-004 compares only the resources the chart sets: rules 1.0.0 do not require resource requests, and do not read secret defaults in the chart's values.
 
 A connector release ships its Helm chart and its operator manifest together. The operator is the recommended way to deploy; the chart stays available.
 
