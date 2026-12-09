@@ -25,9 +25,10 @@ func URL(raw string) string {
 }
 
 // urlInText matches a URL up to whitespace, a double quote or an angle
-// bracket; an apostrophe is part of it, as credentials and query values may
-// hold one.
-var urlInText = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"<>]+`)
+// bracket; an apostrophe is part of it, as credentials may hold one. From the
+// query on, it runs to the next whitespace, so a quote in a query value does
+// not end it.
+var urlInText = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"<>?]+(?:\?\S*)?`)
 
 // Text applies URL to every URL in s.
 func Text(s string) string {
