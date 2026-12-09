@@ -1,0 +1,144 @@
+// Package deploy reads the workloads a connector chart or operator manifest deploys.
+package deploy
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	connectorAPIVersion    = "otilm.com/v1alpha1"
+	connectorKind          = "Connector"
+	ConnectorContainerName = "connector"
+)
+
+// Container is what the standard compares of one container.
+type Container struct {
+	Name            string
+	ImageRepository string // the image reference without tag and digest
+	Ports           []int32
+	Requests        map[string]string
+	Limits          map[string]string
+	Init            bool // listed under initContainers
+}
+
+type resources struct {
+	Requests map[string]string `yaml:"requests"`
+	Limits   map[string]string `yaml:"limits"`
+}
+
+type podContainer struct {
+	Name      string    `yaml:"name"`
+	Image     string    `yaml:"image"`
+	Resources resources `yaml:"resources"`
+	Ports     []struct {
+		ContainerPort int32 `yaml:"containerPort"`
+	} `yaml:"ports"`
+}
+
+type document struct {
+	APIVersion string `yaml:"apiVersion"`
+	Kind       string `yaml:"kind"`
+	Spec       struct {
+		Template struct {
+			Spec struct {
+				Containers     []podContainer `yaml:"containers"`
+				InitContainers []podContainer `yaml:"initContainers"`
+			} `yaml:"spec"`
+		} `yaml:"template"`
+	} `yaml:"spec"`
+}
+
+// FromRendered returns the containers of the first Deployment or StatefulSet in
+// the output of helm template: the main containers, then the init containers,
+// which include native sidecars.
+func FromRendered(manifests []byte) ([]Container, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(manifests))
+	for {
+		var doc document
+		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+			return nil, errors.New("the rendered chart has no Deployment or StatefulSet")
+		} else if err != nil {
+			return nil, fmt.Errorf("read rendered chart: %w", err)
+		}
+		if doc.Kind != "Deployment" && doc.Kind != "StatefulSet" {
+			continue
+		}
+		var containers []Container
+		for _, c := range doc.Spec.Template.Spec.Containers {
+			containers = append(containers, toContainer(c, false))
+		}
+		for _, c := range doc.Spec.Template.Spec.InitContainers {
+			containers = append(containers, toContainer(c, true))
+		}
+		return containers, nil
+	}
+}
+
+func toContainer(c podContainer, init bool) Container {
+	container := Container{
+		Name:            c.Name,
+		ImageRepository: imageRepository(c.Image),
+		Requests:        c.Resources.Requests,
+		Limits:          c.Resources.Limits,
+		Init:            init,
+	}
+	for _, p := range c.Ports {
+		container.Ports = append(container.Ports, p.ContainerPort)
+	}
+	return container
+}
+
+type connectorManifest struct {
+	APIVersion string `yaml:"apiVersion"`
+	Kind       string `yaml:"kind"`
+	Spec       struct {
+		Image struct {
+			Repository string `yaml:"repository"`
+		} `yaml:"image"`
+		Service struct {
+			Port int32 `yaml:"port"`
+		} `yaml:"service"`
+		Resources resources `yaml:"resources"`
+	} `yaml:"spec"`
+}
+
+// FromConnectorManifest returns the one container of an operator Connector
+// resource, named ConnectorContainerName. spec.image.repository is read as
+// written; placeholders in other fields are ignored.
+func FromConnectorManifest(manifest []byte) ([]Container, error) {
+	var m connectorManifest
+	if err := yaml.Unmarshal(manifest, &m); err != nil {
+		return nil, fmt.Errorf("read operator manifest: %w", err)
+	}
+	if m.APIVersion != connectorAPIVersion || m.Kind != connectorKind {
+		return nil, fmt.Errorf("the manifest is a %s of %s, want a %s of %s", m.Kind, m.APIVersion, connectorKind, connectorAPIVersion)
+	}
+	c := Container{
+		Name:            ConnectorContainerName,
+		ImageRepository: m.Spec.Image.Repository,
+		Requests:        m.Spec.Resources.Requests,
+		Limits:          m.Spec.Resources.Limits,
+	}
+	if m.Spec.Service.Port != 0 {
+		c.Ports = []int32{m.Spec.Service.Port}
+	}
+	return []Container{c}, nil
+}
+
+// imageRepository drops the digest and the tag of an image reference. A colon
+// before the last slash belongs to the registry host, not to a tag.
+func imageRepository(image string) string {
+	if i := strings.Index(image, "@"); i >= 0 {
+		image = image[:i]
+	}
+	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
+		image = image[:i]
+	}
+	return image
+}

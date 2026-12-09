@@ -1,0 +1,55 @@
+# connector-check
+
+`connector-check` checks a connector repository against the ILM connector standard. It reads `connector.yaml` and the repository around it, and reports every place where the repository breaks a rule.
+
+The standard is language-neutral and does not depend on a Git host or CI system: a connector repository needs no Go toolchain, and runs the check as a container image locally or in any CI.
+
+## Run
+
+From the root of a connector repository:
+
+```sh
+docker run --rm -v "$PWD:/repo" hub.omnitrustregistry.com/ilm/connector-check check /repo
+```
+
+The image includes `helm`, which the check uses to render the chart the descriptor declares. It runs as the non-root user with uid 65532, so `init` and `project --write` through a bind mount need `--user "$(id -u):$(id -g)"` to be able to write into the repository.
+
+## Commands
+
+```text
+connector-check check   [--rules <version>] [--format text|json] [--url <base url>] [--no-render] <dir>
+connector-check project  --url <base url> [--write] [<dir>]
+connector-check rules   [--format text|json]
+connector-check init     --id <id> [--name <display name>] <dir>
+```
+
+- `check` applies the rules to a repository. `--url` also compares the descriptor with a running connector. `--no-render` skips rendering the chart.
+- `project` prints the `capabilities` block of a running connector, or with `--write` writes it into `<dir>/connector.yaml`.
+- `rules` lists every rule with the version that introduced it.
+- `init` writes the skeleton of a new connector repository into `<dir>` that passes `check` as written. It never overwrites a file: when one exists it writes nothing and exits 2.
+
+Flags go before `<dir>`.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | No rule reported an error (warnings do not count) |
+| 1 | At least one rule reported an error |
+| 2 | Usage error, or the check could not run, for example `helm` is missing when a chart must be rendered (use the image, or `--no-render`), or the root `connector.yaml` is a symlink or not a regular file |
+
+## Documents
+
+- [The connector standard](docs/standard.md): layout, descriptor, deploy folder, documentation.
+- [Rules](docs/rules.md): every rule, what it checks and how to fix it.
+- [Capability projection](docs/projection.md): how `capabilities` is derived from a running connector.
+
+## Development
+
+```sh
+make lint test
+go test -tags integration ./...   # needs helm on PATH
+docker build -t connector-check:dev .
+```
+
+The image builds with Docker BuildKit and pins `helm` v4.3.3 by checksum for `linux/amd64` and `linux/arm64`.

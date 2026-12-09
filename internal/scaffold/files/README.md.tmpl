@@ -1,0 +1,21 @@
+# [[ .Name ]]
+
+<One paragraph on what the connector does and what it connects to.>
+
+## Build
+
+```sh
+docker build -t registry.example.com/[[ .ID ]]:dev .
+```
+
+## Run
+
+```sh
+docker run --rm -p 8080:8080 registry.example.com/[[ .ID ]]:dev
+```
+
+Deploy it to Kubernetes with the operator manifest in `deploy/operator` or the Helm chart in `deploy/charts/[[ .ID ]]`.
+
+## Documentation
+
+See [docs/site](docs/site/overview.md).

@@ -1,0 +1,88 @@
+# Default values. Image, port and resources must match connector.yaml
+# (spec.deployment.kubernetes and spec.sizing).
+
+replicaCount: 1
+
+# Deployment rollout strategy; empty uses the Kubernetes default (RollingUpdate).
+strategy: {}
+
+image:
+  repository: "registry.example.com/[[ .ID ]]"
+  tag: ""                 # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Extra labels and annotations on every resource, and on the pods only.
+commonLabels: {}
+commonAnnotations: {}
+podLabels: {}
+podAnnotations: {}
+
+serviceAccountName: ""
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+containerPort: 8080
+
+service:
+  type: ClusterIP
+  port: 8080
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+livenessProbe:
+  httpGet:
+    path: /v2/health/liveness
+    port: http
+  periodSeconds: 10
+
+readinessProbe:
+  httpGet:
+    path: /v2/health/readiness
+    port: http
+  periodSeconds: 10
+
+# Extra environment, volumes and mounts. Set outbound proxy variables
+# (HTTPS_PROXY, NO_PROXY) in env, and mount trusted certificates with
+# volumes and volumeMounts.
+env: []
+envFrom: []
+# Name of an existing Secret whose keys become environment variables. The chart
+# only refers to it; create the Secret outside the chart.
+existingSecret: ""
+volumes: []
+volumeMounts: []
+
+# Init containers, and sidecars added next to the connector container.
+initContainers: []
+extraContainers: []
+
+# Set minAvailable or maxUnavailable, not both; with neither, minAvailable is 1.
+podDisruptionBudget:
+  enabled: false
+  minAvailable: null
+  maxUnavailable: null
+
+networkPolicy:
+  enabled: false
+  ingressFrom: []         # peers allowed to reach the service port; empty allows all
+  egress: []              # allowed outbound traffic; empty blocks all, so add DNS and the target system
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

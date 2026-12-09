@@ -1,0 +1,161 @@
+package descriptor
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func readTestdata(t *testing.T, dir, name string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "descriptors", dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func TestValidDescriptorsPassSchema(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "..", "testdata", "descriptors", "valid", "*.yaml"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no valid descriptors found: %v", err)
+	}
+	for _, file := range files {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			violations, err := ValidateSchema(readTestdata(t, "valid", filepath.Base(file)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(violations) != 0 {
+				t.Fatalf("unexpected violations: %v", violations)
+			}
+		})
+	}
+}
+
+func TestFutureFieldsAreAccepted(t *testing.T) {
+	raw := readTestdata(t, "valid", "future.yaml")
+	violations, err := ValidateSchema(raw)
+	if err != nil || len(violations) != 0 {
+		t.Fatalf("violations %v, err %v", violations, err)
+	}
+	d, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Spec.Capabilities.V2.Interfaces[1].Code; got != "quantumOracle" {
+		t.Fatalf("capability code = %q", got)
+	}
+}
+
+func TestInvalidDescriptors(t *testing.T) {
+	tests := map[string]string{
+		"missing-id.yaml":      "/metadata/id",
+		"bad-lifecycle.yaml":   "/metadata/lifecycle",
+		"no-deployment.yaml":   "/spec/deployment",
+		"two-binds.yaml":       "/spec/deployment/kubernetes/parameters/0/bind",
+		"bad-api-version.yaml": "/apiVersion",
+		"bad-basis.yaml":       "/spec/sizing/basis",
+	}
+	for file, want := range tests {
+		t.Run(file, func(t *testing.T) {
+			violations, err := ValidateSchema(readTestdata(t, "invalid", file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range violations {
+				if strings.Contains(v.Path, want) && v.Message != "" {
+					return
+				}
+			}
+			t.Fatalf("no violation at %q in %v", want, violations)
+		})
+	}
+}
+
+func TestParseReadsSizing(t *testing.T) {
+	d, err := Parse(readTestdata(t, "valid", "example-authority-connector.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := d.Spec.Sizing
+	if s == nil || s.Replicas.HighAvailability == nil || *s.Replicas.HighAvailability != 2 {
+		t.Fatalf("replicas = %+v", s)
+	}
+	if got := s.Containers[0].Requests["memory"]; got != "256Mi" {
+		t.Fatalf("memory request = %q", got)
+	}
+	if s.Storage.Persistent != nil {
+		t.Fatalf("persistent storage should be null, got %q", *s.Storage.Persistent)
+	}
+	k := d.Spec.Deployment.Kubernetes
+	if k.Port != 8080 || k.Chart.Path != "deploy/charts/example-authority-connector" || k.Parameters[0].Bind.Env != "JAVA_OPTS" {
+		t.Fatalf("kubernetes = %+v", k)
+	}
+}
+
+func TestParseReadsExternalHost(t *testing.T) {
+	d, err := Parse(readTestdata(t, "valid", "example-external-connector.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Spec.Deployment.Kubernetes != nil || d.Spec.Sizing.Host.OS != "windows" {
+		t.Fatalf("spec = %+v", d.Spec)
+	}
+}
+
+func TestNotYAMLIsAnError(t *testing.T) {
+	raw := []byte("key: [unclosed")
+	if _, err := Parse(raw); err == nil {
+		t.Fatal("Parse accepted invalid YAML")
+	}
+	if _, err := ValidateSchema(raw); err == nil {
+		t.Fatal("ValidateSchema accepted invalid YAML")
+	}
+}
+
+func TestSizingTheCalculatorRejectsFailsSchema(t *testing.T) {
+	valid := string(readTestdata(t, "valid", "example-authority-connector.yaml"))
+	tests := []struct{ name, old, new, path string }{
+		{"no basis", "    basis: measured", "", "/spec/sizing/basis"},
+		{"zero minimum", "minimum: 1,", "minimum: 0,", "/spec/sizing/replicas/minimum"},
+		{"empty container name", "- name: connector", `- name: ""`, "/spec/sizing/containers/0/name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			raw := strings.Replace(valid, tt.old, tt.new, 1)
+			if raw == valid {
+				t.Fatalf("fixture has no %q", tt.old)
+			}
+			violations, err := ValidateSchema([]byte(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range violations {
+				if v.Path == tt.path {
+					return
+				}
+			}
+			t.Fatalf("no violation at %q in %v", tt.path, violations)
+		})
+	}
+}
+
+func TestCheckDocuments(t *testing.T) {
+	tests := map[string]string{
+		"a: 1\n":            "",
+		"---\na: 1\n":       "",
+		"":                  "empty",
+		"# comment only\n":  "empty",
+		"a: 1\n---\nb: 2\n": "exactly one",
+		"a: [\n":            "parse",
+		"a: 1\n---\nb: [\n": "parse",
+	}
+	for raw, want := range tests {
+		err := CheckDocuments([]byte(raw))
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: got %v, want %q", raw, err, want)
+		}
+	}
+}

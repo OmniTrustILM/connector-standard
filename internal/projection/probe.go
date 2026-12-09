@@ -1,0 +1,89 @@
+package projection
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
+)
+
+const (
+	requestTimeout = 10 * time.Second
+	maxBody        = 1 << 20
+)
+
+// Probe asks a running connector for GET /v1 and GET /v2/info and projects the
+// answers. A 404 means the connector does not offer that generation. Any other
+// status, a redirect, a transport error, a 404 on both, or nothing to project is
+// an error. The second result is connector.id from /v2/info, empty when v2 is absent.
+func Probe(ctx context.Context, baseURL string, client *http.Client) (descriptor.Capabilities, string, error) {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	noRedirect := *client
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client = &noRedirect
+	base := strings.TrimRight(baseURL, "/")
+	v1Body, err := fetch(ctx, client, base+"/v1")
+	if err != nil {
+		return descriptor.Capabilities{}, "", err
+	}
+	v2Body, err := fetch(ctx, client, base+"/v2/info")
+	if err != nil {
+		return descriptor.Capabilities{}, "", err
+	}
+	if v1Body == nil && v2Body == nil {
+		return descriptor.Capabilities{}, "", errors.New("neither /v1 nor /v2/info exists: not a connector")
+	}
+	var c descriptor.Capabilities
+	var id string
+	if v1Body != nil {
+		if c.V1, err = FromV1(v1Body); err != nil {
+			return descriptor.Capabilities{}, "", err
+		}
+	}
+	if v2Body != nil {
+		if c.V2, id, err = FromV2(v2Body); err != nil {
+			return descriptor.Capabilities{}, "", err
+		}
+	}
+	if c.V1 == nil && c.V2 == nil {
+		return descriptor.Capabilities{}, "", errors.New("the connector reports no function groups and no interfaces")
+	}
+	return c, id, nil
+}
+
+// fetch returns the body of a 200 answer, nil for a 404 and an error otherwise.
+func fetch(ctx context.Context, client *http.Client, url string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("GET %s: %w", url, err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("GET %s: %w", url, err)
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusNotFound:
+		return nil, nil
+	case http.StatusOK:
+	default:
+		return nil, fmt.Errorf("GET %s: status %d", url, resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return nil, fmt.Errorf("GET %s: %w", url, err)
+	}
+	if len(body) > maxBody {
+		return nil, fmt.Errorf("GET %s: body larger than %d bytes", url, maxBody)
+	}
+	return body, nil
+}

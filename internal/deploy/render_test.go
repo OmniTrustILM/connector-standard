@@ -1,0 +1,217 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const fakeHelm = `#!/bin/sh
+echo "$@" >> "$HELM_LOG"
+if [ -n "$HELM_FAIL" ]; then
+  echo "$HELM_FAIL" >&2
+  exit 1
+fi
+if [ "$1" = "dependency" ]; then
+  if [ -n "$HELM_REQUIRE" ] && [ ! -e "$3/$HELM_REQUIRE" ]; then
+    echo "missing $HELM_REQUIRE" >&2
+    exit 1
+  fi
+  mkdir "$3/charts"
+  exit 0
+fi
+echo "kind: Deployment"
+`
+
+// useFakeHelm puts a helm stand-in first on PATH and returns the file its
+// calls are recorded in.
+func useFakeHelm(t *testing.T) string {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "helm"), []byte(fakeHelm), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("HELM_LOG", log)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+func writeChart(t *testing.T, chartYAML string) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "Chart.yaml"), chartYAML)
+	return dir
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func calls(t *testing.T, log string) []string {
+	t.Helper()
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(b)), "\n")
+}
+
+func TestRenderChartWithoutDependencies(t *testing.T) {
+	log := useFakeHelm(t)
+	chart := writeChart(t, "apiVersion: v2\nname: plain\nversion: 0.1.0\n")
+
+	out, err := RenderChart(context.Background(), chart, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(out)) != "kind: Deployment" {
+		t.Errorf("output: %q", out)
+	}
+	got := calls(t, log)
+	if len(got) != 1 || !strings.HasPrefix(got[0], "template plain ") {
+		t.Fatalf("calls: %v", got)
+	}
+	if work := strings.TrimPrefix(got[0], "template plain "); work == chart || work == "." {
+		t.Error("helm ran on the checked chart, not on a copy")
+	}
+}
+
+func TestRenderChartBuildsDependenciesOnTheCopy(t *testing.T) {
+	log := useFakeHelm(t)
+	chart := writeChart(t, "apiVersion: v2\nname: withdeps\nversion: 0.1.0\ndependencies:\n  - name: lib\n    version: 1.0.0\n    repository: oci://example.com/charts\n")
+
+	if _, err := RenderChart(context.Background(), chart, "."); err != nil {
+		t.Fatal(err)
+	}
+	got := calls(t, log)
+	if len(got) != 2 || !strings.HasPrefix(got[0], "dependency build ") || !strings.HasPrefix(got[1], "template withdeps ") {
+		t.Fatalf("calls: %v", got)
+	}
+	build, template := strings.TrimPrefix(got[0], "dependency build "), strings.TrimPrefix(got[1], "template withdeps ")
+	if build != template || build == chart {
+		t.Errorf("both commands must run on the same temporary copy: %q %q (chart %q)", build, template, chart)
+	}
+	if _, err := os.Stat(filepath.Join(chart, "charts")); err == nil {
+		t.Error("the checked chart was written to")
+	}
+	if _, err := os.Stat(build); err == nil {
+		t.Error("the temporary copy was not removed")
+	}
+}
+
+func TestRenderChartHelmFailureCarriesStderr(t *testing.T) {
+	useFakeHelm(t)
+	t.Setenv("HELM_FAIL", "Error: template exploded")
+	chart := writeChart(t, "apiVersion: v2\nname: plain\nversion: 0.1.0\n")
+
+	_, err := RenderChart(context.Background(), chart, ".")
+	if err == nil || !strings.Contains(err.Error(), "template exploded") {
+		t.Errorf("want helm's stderr in the error, got %v", err)
+	}
+}
+
+func TestRenderChartHelmMissing(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	chart := writeChart(t, "apiVersion: v2\nname: plain\nversion: 0.1.0\n")
+	if _, err := RenderChart(context.Background(), chart, "."); !errors.Is(err, ErrHelmNotFound) {
+		t.Errorf("want ErrHelmNotFound, got %v", err)
+	}
+}
+
+const appWithLib = "apiVersion: v2\nname: app\nversion: 0.1.0\ndependencies:\n  - name: lib\n    version: 0.1.0\n    repository: %s\n"
+
+func TestRenderChartResolvesSiblingDependencyInTheStage(t *testing.T) {
+	log := useFakeHelm(t)
+	t.Setenv("HELM_REQUIRE", "../lib/Chart.yaml")
+	repo := t.TempDir()
+	writeFile(t, filepath.Join(repo, "charts/app/Chart.yaml"), fmt.Sprintf(appWithLib, "file://../lib"))
+	writeFile(t, filepath.Join(repo, "charts/lib/Chart.yaml"), "apiVersion: v2\nname: lib\nversion: 0.1.0\ntype: library\n")
+	writeFile(t, filepath.Join(repo, ".git/HEAD"), "ref: refs/heads/main\n")
+
+	if _, err := RenderChart(context.Background(), repo, "charts/app"); err != nil {
+		t.Fatal(err)
+	}
+	got := calls(t, log)
+	if len(got) != 2 || !strings.HasSuffix(got[0], filepath.Join("charts", "app")) || !strings.HasSuffix(got[1], filepath.Join("charts", "app")) {
+		t.Fatalf("calls: %v", got)
+	}
+	if strings.HasPrefix(got[0], "dependency build "+repo) {
+		t.Error("helm ran in the repository, not in a staged copy")
+	}
+	if _, err := os.Stat(filepath.Join(repo, "charts/app/charts")); err == nil {
+		t.Error("the repository was written to")
+	}
+}
+
+func TestRenderChartRefusesDependencyOutsideTheRepository(t *testing.T) {
+	useFakeHelm(t)
+	for _, repository := range []string{"file://../../../outside", "file:///etc/charts/lib"} {
+		repo := t.TempDir()
+		writeFile(t, filepath.Join(repo, "charts/app/Chart.yaml"), fmt.Sprintf(appWithLib, repository))
+		_, err := RenderChart(context.Background(), repo, "charts/app")
+		if err == nil || !strings.Contains(err.Error(), "outside the repository") {
+			t.Errorf("%s: got %v", repository, err)
+		}
+	}
+}
+
+func TestRenderChartRefusesSymlinkOutsideTheRepository(t *testing.T) {
+	useFakeHelm(t)
+	repo := writeChart(t, "apiVersion: v2\nname: plain\nversion: 0.1.0\n")
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	writeFile(t, outside, "secret")
+	if err := os.Symlink(outside, filepath.Join(repo, "files.txt")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := RenderChart(context.Background(), repo, ".")
+	if err == nil || !strings.Contains(err.Error(), "outside the repository") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRenderChartStagesInsideSymlinksAndSkipsTheRest(t *testing.T) {
+	log := useFakeHelm(t)
+	t.Setenv("HELM_REQUIRE", "values-link.yaml")
+	repo := writeChart(t, "apiVersion: v2\nname: plain\nversion: 0.1.0\ndependencies:\n  - name: x\n    repository: oci://example.com/x\n")
+	writeFile(t, filepath.Join(repo, "values.yaml"), "a: 1\n")
+	if err := os.Symlink("values.yaml", filepath.Join(repo, "values-link.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing", filepath.Join(repo, "dangling")); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	for _, skipped := range []string{".git", "node_modules", "vendor"} {
+		if err := os.MkdirAll(filepath.Join(repo, skipped), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(repo, skipped, "out")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := RenderChart(context.Background(), repo, "."); err != nil {
+		t.Fatal(err)
+	}
+	if got := calls(t, log); len(got) != 2 {
+		t.Fatalf("calls: %v", got)
+	}
+}
+
+func TestRenderChartPathOutsideTheRepository(t *testing.T) {
+	useFakeHelm(t)
+	repo := writeChart(t, "apiVersion: v2\nname: plain\nversion: 0.1.0\n")
+	if _, err := RenderChart(context.Background(), repo, "../elsewhere"); err == nil {
+		t.Fatal("no error")
+	}
+}

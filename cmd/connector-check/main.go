@@ -1,0 +1,300 @@
+// Command connector-check checks a connector repository against the connector standard.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/OmniTrustILM/connector-standard/internal/deploy"
+	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
+	"github.com/OmniTrustILM/connector-standard/internal/projection"
+	"github.com/OmniTrustILM/connector-standard/internal/report"
+	"github.com/OmniTrustILM/connector-standard/internal/rules"
+	"github.com/OmniTrustILM/connector-standard/internal/scaffold"
+)
+
+const (
+	exitOK       = 0
+	exitFindings = 1
+	exitUsage    = 2
+)
+
+const usageText = `usage:
+  connector-check check   [--rules <version>] [--format text|json] [--url <base url>] [--no-render] <dir>
+  connector-check project  --url <base url> [--write] [<dir>]
+  connector-check rules   [--format text|json]
+  connector-check init     --id <id> [--name <display name>] <dir>
+
+Flags go before <dir>. Exit codes: 0 no error finding, 1 at least one error
+finding, 2 usage error or the check could not run.
+`
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usageText)
+		return exitUsage
+	}
+	ctx := context.Background()
+	switch args[0] {
+	case "check":
+		return runCheck(ctx, args[1:], stdout, stderr)
+	case "project":
+		return runProject(ctx, args[1:], stdout, stderr)
+	case "rules":
+		return runRules(args[1:], stdout, stderr)
+	case "init":
+		return runInit(args[1:], stdout, stderr)
+	}
+	fmt.Fprintf(stderr, "unknown command %q\n%s", args[0], usageText)
+	return exitUsage
+}
+
+func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
+	fs := flag.NewFlagSet("connector-check "+name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	return fs
+}
+
+// parseFlags returns the positional arguments and false when parsing failed.
+func parseFlags(fs *flag.FlagSet, args []string) ([]string, bool) {
+	if err := fs.Parse(args); err != nil {
+		return nil, false
+	}
+	return fs.Args(), true
+}
+
+func fail(stderr io.Writer, format string, a ...any) int {
+	fmt.Fprintf(stderr, "connector-check: "+format+"\n", a...)
+	return exitUsage
+}
+
+func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("check", stderr)
+	version := fs.String("rules", rules.Latest, "rules version to check against")
+	format := fs.String("format", "text", "output format: text or json")
+	url := fs.String("url", "", "base URL of the running connector to probe")
+	noRender := fs.Bool("no-render", false, "do not render the Helm chart")
+	pos, ok := parseFlags(fs, args)
+	if !ok {
+		return exitUsage
+	}
+	if len(pos) != 1 {
+		return fail(stderr, "check takes exactly one directory")
+	}
+	if *format != "text" && *format != "json" {
+		return fail(stderr, "unknown format %q: use text or json", *format)
+	}
+	if err := rules.CheckVersion(*version); err != nil {
+		return fail(stderr, "%v", err)
+	}
+	dir := pos[0]
+	if err := requireDir(dir); err != nil {
+		return fail(stderr, "%v", err)
+	}
+
+	raw, err := readDescriptor(dir)
+	if err != nil {
+		return fail(stderr, "%v", err)
+	}
+	rctx := &rules.Context{Dir: dir, Raw: raw}
+
+	var extra []rules.Finding
+	if !*noRender {
+		rendered, finding, err := renderChart(ctx, dir, raw)
+		if err != nil {
+			return fail(stderr, "%v", err)
+		}
+		rctx.Rendered = rendered
+		if finding != nil {
+			extra = append(extra, *finding)
+		}
+	}
+	if *url != "" {
+		observed, id, err := projection.Probe(ctx, *url, nil)
+		if err != nil {
+			return fail(stderr, "probe %s: %v", *url, err)
+		}
+		rctx.Observed, rctx.ObservedID = &observed, id
+	}
+
+	findings, err := rules.Run(rctx, *version)
+	if err != nil {
+		return fail(stderr, "%v", err)
+	}
+	findings = append(findings, extra...)
+	if err := report.Write(stdout, *format, *version, findings); err != nil {
+		return fail(stderr, "%v", err)
+	}
+	if errs, _ := report.Counts(findings); errs > 0 {
+		return exitFindings
+	}
+	return exitOK
+}
+
+// renderChart renders the chart the descriptor declares. It returns nothing when
+// the descriptor is unreadable or declares no chart, or when the chart path is
+// not a usable chart inside the repository: DESC-001 and DEPLOY-001 report those.
+// A chart that helm cannot render becomes a DEPLOY-003 finding; a missing helm is an error.
+func renderChart(ctx context.Context, dir string, raw []byte) ([]byte, *rules.Finding, error) {
+	d, err := descriptor.Parse(raw)
+	if err != nil || d.Spec.Deployment.Kubernetes == nil || d.Spec.Deployment.Kubernetes.Chart.Path == "" {
+		return nil, nil, nil
+	}
+	chartPath := d.Spec.Deployment.Kubernetes.Chart.Path
+	chartDir, err := rules.ResolveInside(dir, chartPath)
+	if err != nil {
+		return nil, nil, nil
+	}
+	if _, err := os.Stat(filepath.Join(chartDir, "Chart.yaml")); err != nil {
+		return nil, nil, nil
+	}
+	rendered, err := deploy.RenderChart(ctx, dir, chartPath)
+	if errors.Is(err, deploy.ErrHelmNotFound) {
+		return nil, nil, err
+	}
+	if err != nil {
+		return nil, &rules.Finding{
+			Rule: "DEPLOY-003", Severity: rules.Error, Path: "/spec/deployment/kubernetes/chart/path",
+			Message: fmt.Sprintf("the chart does not render: %v", err),
+		}, nil
+	}
+	return rendered, nil, nil
+}
+
+func runProject(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("project", stderr)
+	url := fs.String("url", "", "base URL of the running connector")
+	write := fs.Bool("write", false, "write the capabilities into <dir>/connector.yaml")
+	pos, ok := parseFlags(fs, args)
+	if !ok {
+		return exitUsage
+	}
+	if *url == "" {
+		return fail(stderr, "project needs --url")
+	}
+	if len(pos) > 1 || (*write && len(pos) != 1) {
+		return fail(stderr, "project --write takes exactly one directory")
+	}
+
+	caps, _, err := projection.Probe(ctx, *url, nil)
+	if err != nil {
+		return fail(stderr, "probe %s: %v", *url, err)
+	}
+	if *write {
+		path := filepath.Join(pos[0], descriptor.FileName)
+		if err := projection.WriteCapabilities(path, caps); err != nil {
+			return fail(stderr, "%v", err)
+		}
+		fmt.Fprintf(stderr, "updated %s\n", path)
+		return exitOK
+	}
+	enc := yaml.NewEncoder(stdout)
+	enc.SetIndent(2)
+	if err := enc.Encode(map[string]descriptor.Capabilities{"capabilities": caps}); err != nil {
+		return fail(stderr, "%v", err)
+	}
+	return exitOK
+}
+
+func runRules(args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("rules", stderr)
+	format := fs.String("format", "text", "output format: text or json")
+	pos, ok := parseFlags(fs, args)
+	if !ok {
+		return exitUsage
+	}
+	if len(pos) != 0 {
+		return fail(stderr, "rules takes no arguments")
+	}
+	if err := report.WriteRules(stdout, *format, rules.All()); err != nil {
+		return fail(stderr, "%v", err)
+	}
+	return exitOK
+}
+
+const initNextSteps = `
+Next steps:
+  1. Replace every <placeholder> in these files.
+  2. Write the connector and make the Dockerfile build its image.
+  3. Run the image and write its capabilities into connector.yaml:
+       connector-check project --url <base url> --write %[1]s
+  4. Check the repository:
+       connector-check check %[1]s
+`
+
+func runInit(args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("init", stderr)
+	id := fs.String("id", "", "connector id (metadata.id)")
+	name := fs.String("name", "", "display name; defaults to the id")
+	pos, ok := parseFlags(fs, args)
+	if !ok {
+		return exitUsage
+	}
+	if *id == "" {
+		return fail(stderr, "init needs --id")
+	}
+	if len(pos) != 1 {
+		return fail(stderr, "init takes exactly one directory")
+	}
+	written, err := scaffold.Write(pos[0], scaffold.Params{ID: *id, Name: *name})
+	if err != nil {
+		return fail(stderr, "%v", err)
+	}
+	fmt.Fprintf(stdout, "wrote %d files in %s:\n", len(written), pos[0])
+	for _, path := range written {
+		fmt.Fprintf(stdout, "  %s\n", path)
+	}
+	fmt.Fprintf(stdout, initNextSteps, shellQuote(pos[0]))
+	return exitOK
+}
+
+var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
+
+// shellQuote returns s quoted for a POSIX shell, unchanged when it needs no quotes.
+func shellQuote(s string) string {
+	if shellSafe.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// readDescriptor returns the root descriptor, nil when there is none. A
+// descriptor that is a symlink or not a regular file is refused.
+func readDescriptor(dir string) ([]byte, error) {
+	path := filepath.Join(dir, descriptor.FileName)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s must be a regular file, not a symlink or a directory", path)
+	}
+	return os.ReadFile(path)
+}
+
+func requireDir(dir string) error {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	return nil
+}

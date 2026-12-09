@@ -1,0 +1,60 @@
+# [[ .ID ]] -- ILM operator Connector resource.
+#
+# The Connector CRD and the operator must already be installed in the cluster.
+# Image repository, service port and resources must match connector.yaml
+# (spec.deployment.kubernetes and spec.sizing).
+#
+# Replace every <PLACEHOLDER> before applying.
+apiVersion: otilm.com/v1alpha1
+kind: Connector
+metadata:
+  name: [[ quote .ID ]]
+  namespace: <NAMESPACE>              # e.g. ilm
+spec:
+  image:
+    repository: "registry.example.com/[[ .ID ]]"
+    tag: "<IMAGE_TAG>"                 # e.g. a released version such as 1.0.0
+    pullPolicy: IfNotPresent
+
+  service:
+    port: 8080
+    type: ClusterIP
+
+  replicas: 1
+  strategy:
+    type: RollingUpdate                # or Recreate
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+  # Pod security context.
+  securityContext:
+    runAsNonRoot: true
+    readOnlyRootFilesystem: true
+
+  probes:
+    liveness:
+      path: /v2/health/liveness
+    readiness:
+      path: /v2/health/readiness
+
+  # References to existing Secrets, as environment variables or mounted files.
+  secretRefs: []
+
+  # Scheduling.
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+  lifecycle:
+    podDisruptionBudget:
+      enabled: false
+
+  registration:
+    name: [[ quote .Name ]]
+    platformUrl: "<ILM_CORE_API_URL>"  # the platform's base API URL, /api prefix included
+    authType: none

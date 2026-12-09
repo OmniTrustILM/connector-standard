@@ -1,0 +1,30 @@
+apiVersion: catalog.otilm.com/v1
+kind: Connector
+metadata:
+  id: example-external-connector
+  name: Example External Connector
+  description: Certificate management for an example certificate authority.
+  vendor: OmniTrust
+  license: Apache-2.0
+  owner: { team: OmniTrustILM/connectors }
+  support: official
+  lifecycle: active
+spec:
+  capabilities:
+    v1:
+      functionGroups:
+        - code: authorityProvider
+          kinds: [EXAMPLE_CA]
+  compatibility:
+    platform: "^2.20.0"
+  sizing:
+    basis: estimated
+    host: { cpu: 2, memory: 4Gi, disk: 20Gi, os: windows }
+  docs:
+    path: docs/site
+  deployment:
+    external:
+      description: Installed on a host that can reach the target service.
+      artifacts:
+        - { name: installer, type: msi, os: windows }
+      docs: deployment.md

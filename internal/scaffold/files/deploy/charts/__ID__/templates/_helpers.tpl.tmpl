@@ -1,0 +1,40 @@
+{{- define "connector.fullname" -}}
+{{- if contains .Chart.Name .Release.Name -}}
+{{- .Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- printf "%s-%s" .Release.Name .Chart.Name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "connector.selectorLabels" -}}
+app.kubernetes.io/name: {{ .Chart.Name | quote }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
+{{- end -}}
+
+{{/* The standard labels win over extra labels, so selectors always match. */}}
+{{- define "connector.standardLabels" -}}
+{{ include "connector.selectorLabels" . }}
+app.kubernetes.io/version: {{ .Values.image.tag | default .Chart.AppVersion | trunc 63 | trimSuffix "-" | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" | quote }}
+otilm.com/connector: {{ .Chart.Name | quote }}
+otilm.com/installation: {{ .Release.Name | quote }}
+{{- end -}}
+
+{{- define "connector.labels" -}}
+{{- toYaml (merge (include "connector.standardLabels" . | fromYaml) (.Values.commonLabels | default dict)) }}
+{{- end -}}
+
+{{- define "connector.podLabels" -}}
+{{- toYaml (merge (include "connector.standardLabels" . | fromYaml) (.Values.podLabels | default dict) (.Values.commonLabels | default dict)) }}
+{{- end -}}
+
+{{- define "connector.metadata" -}}
+name: {{ include "connector.fullname" . | quote }}
+labels:
+  {{- include "connector.labels" . | nindent 2 }}
+{{- with .Values.commonAnnotations }}
+annotations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end -}}

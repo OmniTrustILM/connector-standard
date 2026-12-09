@@ -1,0 +1,11 @@
+# Builds the connector image. Replace the content with the build for the
+# connector's language: compile the connector, then copy the result into a
+# small runtime image that runs as a non-root user. Keep the entrypoint the
+# image's default command; deployments do not change it.
+FROM gcr.io/distroless/static:nonroot
+
+# COPY <build output> /connector
+# ENTRYPOINT ["/connector"]
+
+EXPOSE 8080
+USER 65532:65532

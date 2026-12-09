@@ -1,0 +1,23 @@
+apiVersion: catalog.otilm.com/v1
+kind: Connector
+metadata:
+  id: minimal-connector
+  name: Minimal Connector
+  description: The smallest connector that conforms to the standard.
+  license: Apache-2.0
+  owner: { team: OmniTrustILM/connectors }
+  support: community
+  lifecycle: preview
+spec:
+  capabilities:
+    v2:
+      interfaces:
+        - { code: authority, version: v3, features: [] }
+  compatibility:
+    platform: "^2.20.0"
+  docs:
+    path: docs/site
+  deployment:
+    kubernetes:
+      image: hub.omnitrustregistry.com/ilm/minimal-connector
+      port: 8080
