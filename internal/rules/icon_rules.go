@@ -18,6 +18,9 @@ import (
 // maxIconBytes is the largest icon the standard accepts.
 const maxIconBytes = 65536
 
+// cssSpace is the whitespace CSS allows around arguments.
+const cssSpace = " \t\r\n\f"
+
 func checkIcon(ctx *Context) []Finding {
 	if ctx.Descriptor == nil || ctx.Descriptor.Metadata.Icon == "" {
 		return nil
@@ -99,14 +102,11 @@ func checkSVG(data []byte) error {
 				style.text.Write(t)
 			}
 		case xml.EndElement:
-			if err := style.close(); err != nil {
+			if err := style.end(); err != nil {
 				return err
 			}
 		case xml.StartElement:
-			if err := style.close(); err != nil {
-				return err
-			}
-			style.open = strings.EqualFold(t.Name.Local, "style")
+			style.start(t)
 			if root == nil {
 				if t.Name.Local != "svg" {
 					return fmt.Errorf("the root element must be svg")
@@ -125,15 +125,30 @@ func checkSVG(data []byte) error {
 }
 
 // styleText collects the character data of a style element, CDATA sections
-// included, so that the CSS is checked as one text.
+// and text around child elements included, so that the CSS is checked as one
+// text when the style element ends.
 type styleText struct {
-	open bool
-	text strings.Builder
+	open  bool
+	depth int // child elements open inside the style element
+	text  strings.Builder
 }
 
-// close checks the collected CSS, if a style element is open, and ends it.
-func (s *styleText) close() error {
+func (s *styleText) start(e xml.StartElement) {
+	if s.open {
+		s.depth++
+		return
+	}
+	s.open = strings.EqualFold(e.Name.Local, "style")
+}
+
+// end handles an end element: it closes a child of the style element, or
+// checks the collected CSS when the style element itself ends.
+func (s *styleText) end() error {
 	if !s.open {
+		return nil
+	}
+	if s.depth > 0 {
+		s.depth--
 		return nil
 	}
 	s.open = false
@@ -168,17 +183,37 @@ func checkCSS(css string) error {
 	return nil
 }
 
-// hasExternalURL reports whether the decoded, lower-case value holds a url()
-// that does not point at a # fragment.
+// hasExternalURL reports whether the decoded, lower-case value holds a url(),
+// or a string in image-set(), that does not point at a # fragment.
 func hasExternalURL(lower string) bool {
 	for rest := lower; ; {
 		i := strings.Index(rest, "url(")
 		if i < 0 {
-			return false
+			return hasExternalImageSet(lower)
 		}
 		rest = rest[i+len("url("):]
-		if !strings.HasPrefix(strings.TrimLeft(rest, " \t\r\n\f'\""), "#") {
+		if !strings.HasPrefix(strings.TrimLeft(rest, cssSpace+"'\""), "#") {
 			return true
+		}
+	}
+}
+
+// hasExternalImageSet reports whether a string argument of an image-set() in
+// the decoded, lower-case value does not point at a # fragment. Its url()
+// arguments are left to hasExternalURL.
+func hasExternalImageSet(lower string) bool {
+	for rest := lower; ; {
+		i := strings.Index(rest, "image-set(")
+		if i < 0 {
+			return false
+		}
+		rest = rest[i+len("image-set("):]
+		args, _, _ := strings.Cut(rest, ")")
+		for _, arg := range strings.Split(args, ",") {
+			arg = strings.TrimLeft(arg, cssSpace)
+			if arg != "" && (arg[0] == '"' || arg[0] == '\'') && !strings.HasPrefix(strings.TrimLeft(arg[1:], cssSpace), "#") {
+				return true
+			}
 		}
 	}
 }
@@ -232,10 +267,17 @@ func isHexDigit(c byte) bool {
 	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
 }
 
+// forbiddenElements carry scripts or other active content.
+var forbiddenElements = map[string]bool{"script": true, "foreignobject": true, "iframe": true, "object": true, "embed": true}
+
+// hrefAnimationValues are the attributes that give an animated attribute its values.
+var hrefAnimationValues = map[string]bool{"to": true, "from": true, "by": true, "values": true}
+
 func checkSVGElement(e xml.StartElement) error {
-	if strings.EqualFold(e.Name.Local, "script") {
-		return fmt.Errorf("must not contain a script element")
+	if forbiddenElements[strings.ToLower(e.Name.Local)] {
+		return fmt.Errorf("must not contain a %s element", e.Name.Local)
 	}
+	hrefAnimated := animatesHref(e)
 	for _, a := range e.Attr {
 		name := strings.ToLower(a.Name.Local)
 		switch {
@@ -245,12 +287,38 @@ func checkSVGElement(e xml.StartElement) error {
 			if err := checkCSS(a.Value); err != nil {
 				return err
 			}
-		case name == "href" || name == "src":
-			if !strings.HasPrefix(strings.TrimSpace(a.Value), "#") {
-				return fmt.Errorf("must not use external reference %s=%q", a.Name.Local, a.Value)
+		case name == "href" || name == "src" || hrefAnimated && hrefAnimationValues[name]:
+			if err := checkFragmentReferences(a); err != nil {
+				return err
 			}
 		case hasExternalURL(strings.ToLower(decodeCSSEscapes(a.Value))):
 			return fmt.Errorf("must not use url() with an external reference in %s", a.Name.Local)
+		}
+	}
+	return nil
+}
+
+// animatesHref reports whether an animation element sets href or xlink:href.
+func animatesHref(e xml.StartElement) bool {
+	for _, a := range e.Attr {
+		if a.Name.Local == "attributeName" {
+			target := strings.ToLower(strings.TrimSpace(a.Value))
+			return target == "href" || target == "xlink:href"
+		}
+	}
+	return false
+}
+
+// checkFragmentReferences allows only # fragments in a reference attribute; a
+// values list is checked entry by entry.
+func checkFragmentReferences(a xml.Attr) error {
+	refs := []string{a.Value}
+	if strings.EqualFold(a.Name.Local, "values") {
+		refs = strings.Split(a.Value, ";")
+	}
+	for _, ref := range refs {
+		if !strings.HasPrefix(strings.TrimSpace(ref), "#") {
+			return fmt.Errorf("must not use external reference %s=%q", a.Name.Local, a.Value)
 		}
 	}
 	return nil

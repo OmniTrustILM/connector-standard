@@ -18,10 +18,13 @@ const (
 )
 
 // Probe asks a running connector for GET /v1 and GET /v2/info and projects the
-// answers. A 404 means the connector does not offer that generation. Any other
-// status, a redirect, a transport error, a 404 on both, or nothing to project is
-// an error. The second result is connector.id from /v2/info, empty when v2 is absent.
-func Probe(ctx context.Context, baseURL string, client *http.Client) (descriptor.Capabilities, string, error) {
+// answers. A 404 means the connector does not offer that generation. When /v1
+// answered 200, a 5xx at /v2/info also means v2 is not offered, as v1 Java
+// connectors answer unknown paths with 500; the third result then says so, to
+// keep a failing dual connector visible. Any other status, a redirect, a
+// transport error, a 404 on both, or nothing to project is an error. The second
+// result is connector.id from /v2/info, empty when v2 is absent.
+func Probe(ctx context.Context, baseURL string, client *http.Client) (descriptor.Capabilities, string, string, error) {
 	if client == nil {
 		client = http.DefaultClient
 	}
@@ -31,31 +34,37 @@ func Probe(ctx context.Context, baseURL string, client *http.Client) (descriptor
 	base := strings.TrimRight(baseURL, "/")
 	v1Body, err := fetch(ctx, client, base+"/v1")
 	if err != nil {
-		return descriptor.Capabilities{}, "", err
+		return descriptor.Capabilities{}, "", "", err
 	}
+	var warning string
 	v2Body, err := fetch(ctx, client, base+"/v2/info")
+	var status *statusError
+	if v1Body != nil && errors.As(err, &status) && status.code >= http.StatusInternalServerError {
+		warning = fmt.Sprintf("%v; treating v2 as not offered", err)
+		err = nil
+	}
 	if err != nil {
-		return descriptor.Capabilities{}, "", err
+		return descriptor.Capabilities{}, "", "", err
 	}
 	if v1Body == nil && v2Body == nil {
-		return descriptor.Capabilities{}, "", errors.New("neither /v1 nor /v2/info exists: not a connector")
+		return descriptor.Capabilities{}, "", "", errors.New("neither /v1 nor /v2/info exists: not a connector")
 	}
 	var c descriptor.Capabilities
 	var id string
 	if v1Body != nil {
 		if c.V1, err = FromV1(v1Body); err != nil {
-			return descriptor.Capabilities{}, "", err
+			return descriptor.Capabilities{}, "", "", err
 		}
 	}
 	if v2Body != nil {
 		if c.V2, id, err = FromV2(v2Body); err != nil {
-			return descriptor.Capabilities{}, "", err
+			return descriptor.Capabilities{}, "", "", err
 		}
 	}
 	if c.V1 == nil && c.V2 == nil {
-		return descriptor.Capabilities{}, "", errors.New("the connector reports no function groups and no interfaces")
+		return descriptor.Capabilities{}, "", "", errors.New("the connector reports no function groups and no interfaces")
 	}
-	return c, id, nil
+	return c, id, warning, nil
 }
 
 // fetch returns the body of a 200 answer, nil for a 404 and an error otherwise.
@@ -76,7 +85,7 @@ func fetch(ctx context.Context, client *http.Client, url string) ([]byte, error)
 		return nil, nil
 	case http.StatusOK:
 	default:
-		return nil, fmt.Errorf("GET %s: status %d", url, resp.StatusCode)
+		return nil, &statusError{url: url, code: resp.StatusCode}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
@@ -86,4 +95,14 @@ func fetch(ctx context.Context, client *http.Client, url string) ([]byte, error)
 		return nil, fmt.Errorf("GET %s: body larger than %d bytes", url, maxBody)
 	}
 	return body, nil
+}
+
+// statusError is an answer with a status other than 200 and 404.
+type statusError struct {
+	url  string
+	code int
+}
+
+func (e *statusError) Error() string {
+	return fmt.Sprintf("GET %s: status %d", e.url, e.code)
 }

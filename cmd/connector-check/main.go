@@ -81,6 +81,13 @@ func fail(stderr io.Writer, format string, a ...any) int {
 	return exitUsage
 }
 
+// warn prints a probe warning, if there is one, to stderr.
+func warn(stderr io.Writer, url, warning string) {
+	if warning != "" {
+		fmt.Fprintf(stderr, "connector-check: warning: probe %s: %s\n", url, warning)
+	}
+}
+
 func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("check", stderr)
 	version := fs.String("rules", rules.Latest, "rules version to check against")
@@ -123,10 +130,11 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 	}
 	if *url != "" {
-		observed, id, err := projection.Probe(ctx, *url, nil)
+		observed, id, warning, err := projection.Probe(ctx, *url, nil)
 		if err != nil {
 			return fail(stderr, "probe %s: %v", *url, err)
 		}
+		warn(stderr, *url, warning)
 		rctx.Observed, rctx.ObservedID = &observed, id
 	}
 
@@ -185,10 +193,11 @@ func runProject(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		return fail(stderr, "project --write takes exactly one directory")
 	}
 
-	caps, _, err := projection.Probe(ctx, *url, nil)
+	caps, _, warning, err := projection.Probe(ctx, *url, nil)
 	if err != nil {
 		return fail(stderr, "probe %s: %v", *url, err)
 	}
+	warn(stderr, *url, warning)
 	if *write {
 		path := filepath.Join(pos[0], descriptor.FileName)
 		if err := projection.WriteCapabilities(path, caps); err != nil {

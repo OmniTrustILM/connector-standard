@@ -239,7 +239,7 @@ func TestProjectWriteUpdatesFile(t *testing.T) {
 		t.Fatal("--write left the descriptor unchanged")
 	}
 
-	probed, _, err := projection.Probe(context.Background(), srv.URL, nil)
+	probed, _, _, err := projection.Probe(context.Background(), srv.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,6 +256,36 @@ func TestProjectWriteUpdatesFile(t *testing.T) {
 	_, out, _ := runCmd(t, "check", "--no-render", "--url", srv.URL, dir)
 	if strings.Contains(out, "PROJ-001") {
 		t.Fatalf("PROJ-001 after --write: %s", out)
+	}
+}
+
+// v1OnlyServer answers /v1 with an authority connector and /v2/info with v2Status.
+func v1OnlyServer(t *testing.T, v2Status int) *httptest.Server {
+	t.Helper()
+	v1, err := os.ReadFile("../../testdata/info/example-authority-connector-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1" {
+			w.Write(v1)
+			return
+		}
+		w.WriteHeader(v2Status)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestProjectAndCheckWarnWhenV2FailsAfterV1(t *testing.T) {
+	srv := v1OnlyServer(t, http.StatusInternalServerError)
+	code, out, errOut := runCmd(t, "project", "--url", srv.URL)
+	if code != 0 || !strings.Contains(out, "functionGroups") || !strings.Contains(errOut, "warning") || !strings.Contains(errOut, "500") {
+		t.Fatalf("project: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	code, _, errOut = runCmd(t, "check", "--no-render", "--url", srv.URL, minimalRepo)
+	if code == exitUsage || !strings.Contains(errOut, "warning") || !strings.Contains(errOut, "500") {
+		t.Fatalf("check: exit %d, stderr %q", code, errOut)
 	}
 }
 

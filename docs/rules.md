@@ -64,7 +64,7 @@ Since: 1.0.0
 
 Since: 1.0.0
 
-**Checks.** When `metadata.icon` is set, the file is a regular file inside the repository, is an `.svg` or `.png`, is at most 65536 bytes, and is square with a positive size. A PNG must decode; the SVG must have a `svg` root, a `viewBox` (or numeric `width` and `height`) that is square, no `script` element, no event attribute (`onclick` and the like), no entity declaration, no DOCTYPE naming an external DTD (`SYSTEM` or `PUBLIC`), no `xml-stylesheet` processing instruction, no `href` or `src` other than a `#` fragment, and, in `<style>` elements and `style` attributes, no `@import` and no `url()` other than a `#` fragment.
+**Checks.** When `metadata.icon` is set, the file is a regular file inside the repository, is an `.svg` or `.png`, is at most 65536 bytes, and is square with a positive size. A PNG must decode; the SVG must have a `svg` root, a `viewBox` (or numeric `width` and `height`) that is square, no `script`, `foreignObject`, `iframe`, `object` or `embed` element, no event attribute (`onclick` and the like), no entity declaration, no DOCTYPE naming an external DTD (`SYSTEM` or `PUBLIC`), no `xml-stylesheet` processing instruction, no `href` or `src` other than a `#` fragment (also as the value an animation sets on `href`), no `@import` in `<style>` elements and `style` attributes, and no `url()` or `image-set()` target other than a `#` fragment in styles or attribute values. CSS escapes are decoded before these checks.
 
 **Fix.** Provide a square image of at most 64 KB. Remove scripts, event attributes, stylesheets and external references from an SVG; embed what it needs.
 
