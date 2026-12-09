@@ -193,10 +193,9 @@ func writeCSSEscape(b *strings.Builder, css string, start int) int {
 		}
 		return start
 	}
-	code, _ := strconv.ParseUint(css[start:end], 16, 32)
-	r := rune(code)
-	if r == 0 || !utf8.ValidRune(r) {
-		r = utf8.RuneError
+	r := utf8.RuneError
+	if code, _ := strconv.ParseUint(css[start:end], 16, 32); code != 0 && code <= utf8.MaxRune && utf8.ValidRune(rune(code)) {
+		r = rune(code)
 	}
 	b.WriteRune(r)
 	switch {
