@@ -176,6 +176,31 @@ func TestCheckChartOutsideRepoIsNotRendered(t *testing.T) {
 	}
 }
 
+func TestCheckChartYAMLSymlinkOutsideRepoIsNotRendered(t *testing.T) {
+	dir := copyRepo(t, minimalRepo)
+	path := filepath.Join(dir, "connector.yaml")
+	raw, _ := os.ReadFile(path)
+	raw = []byte(strings.Replace(string(raw), "      port: 8080", "      port: 8080\n      chart: { name: minimal, path: chart }", 1))
+	os.WriteFile(path, raw, 0o644)
+	if err := os.CopyFS(filepath.Join(dir, "chart"), os.DirFS("../../testdata/charts/minimal")); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "Chart.yaml")
+	if err := os.Rename(filepath.Join(dir, "chart", "Chart.yaml"), outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "chart", "Chart.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	for _, args := range [][]string{{"check", dir}, {"check", "--no-render", dir}} {
+		code, out, errOut := runCmd(t, args...)
+		if code != 1 || !strings.Contains(out, "DEPLOY-001") || !strings.Contains(out, "inside the repository") {
+			t.Errorf("%v: exit %d, output: %s, stderr: %s", args, code, out, errOut)
+		}
+	}
+}
+
 func TestProjectPrintsCapabilities(t *testing.T) {
 	srv := infoServer(t, "example-v2-connector-v2.json")
 	code, out, errOut := runCmd(t, "project", "--url", srv.URL)

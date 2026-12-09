@@ -39,7 +39,7 @@ func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error)
 	if err != nil {
 		return nil, ErrHelmNotFound
 	}
-	root, err := filepath.EvalSymlinks(repoDir)
+	root, err := RealPath(repoDir)
 	if err != nil {
 		return nil, err
 	}
@@ -77,6 +77,16 @@ func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error)
 		}
 	}
 	return runHelm(ctx, helm, "template", chart.Name, chartDir)
+}
+
+// RealPath returns dir as an absolute path with every symlink resolved, so
+// that resolved paths below it compare against it.
+func RealPath(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
 }
 
 // stageRepository copies the tree under root into stage, without SkippedDirs.

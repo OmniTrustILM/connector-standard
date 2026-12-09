@@ -11,12 +11,18 @@ app.kubernetes.io/name: {{ .Chart.Name | quote }}
 app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- end -}}
 
+{{/* A label value: at most 63 characters of alphanumerics, "-", "_" and ".", starting and ending with an alphanumeric. */}}
+{{- define "connector.labelValue" -}}
+{{- $value := regexReplaceAll "[^A-Za-z0-9_.-]" . "_" | trunc 63 -}}
+{{- regexReplaceAll "^[^A-Za-z0-9]+|[^A-Za-z0-9]+$" $value "" -}}
+{{- end -}}
+
 {{/* The standard labels win over extra labels, so selectors always match. */}}
 {{- define "connector.standardLabels" -}}
 {{ include "connector.selectorLabels" . }}
-app.kubernetes.io/version: {{ .Values.image.tag | default .Chart.AppVersion | trunc 63 | trimSuffix "-" | quote }}
+app.kubernetes.io/version: {{ include "connector.labelValue" (.Values.image.tag | default .Chart.AppVersion) | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
-helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" | quote }}
+helm.sh/chart: {{ include "connector.labelValue" (printf "%s-%s" .Chart.Name .Chart.Version) | quote }}
 otilm.com/connector: {{ .Chart.Name | quote }}
 otilm.com/installation: {{ .Release.Name | quote }}
 {{- end -}}

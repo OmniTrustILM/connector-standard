@@ -80,6 +80,50 @@ func TestLayoutRootDescriptorMissing(t *testing.T) {
 	}
 }
 
+func TestLayoutThroughSymlinkedRoot(t *testing.T) {
+	dir := copyRepo(t, "minimal")
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "connector.yaml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "repo")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	ctx := repoContext(t, link)
+	got := check(t, "LAYOUT-001", ctx)
+	if len(got) != 1 || got[0].Path != "sub/connector.yaml" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestLayoutDoesNotFollowSymlinksInsideTheTree(t *testing.T) {
+	dir := copyRepo(t, "minimal")
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "connector.yaml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, filepath.Join(dir, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(t, "LAYOUT-001", repoContext(t, dir)); len(got) != 0 {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestResolveInsideRelativeRootWithAbsoluteSymlink(t *testing.T) {
+	dir := copyRepo(t, "minimal")
+	if err := os.Symlink(filepath.Join(dir, "README.md"), filepath.Join(dir, "readme-link")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if _, err := resolveInside(".", "readme-link"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLayoutSkipsDependencyDirectories(t *testing.T) {
 	dir := copyRepo(t, "minimal")
 	ctx := repoContext(t, dir)
@@ -303,6 +347,13 @@ func TestSVGShapes(t *testing.T) {
 		{"style cdata url", `<svg ` + ns + ` viewBox="0 0 1 1"><style><![CDATA[rect { fill: URL('x.png') }]]></style></svg>`, "url("},
 		{"style attribute url", `<svg ` + ns + ` viewBox="0 0 1 1"><rect style="fill: url(x.png)"/></svg>`, "url("},
 		{"style attribute fragment", `<svg ` + ns + ` viewBox="0 0 1 1"><rect style="fill: url('#g')"/></svg>`, ""},
+		{"escaped url in style", `<svg ` + ns + ` viewBox="0 0 1 1"><style>rect { fill: u\72 l(https://example.com/p.svg#g) }</style></svg>`, "url("},
+		{"escaped char in url", `<svg ` + ns + ` viewBox="0 0 1 1"><rect style="fill: u\rl(x.png)"/></svg>`, "url("},
+		{"escaped import", `<svg ` + ns + ` viewBox="0 0 1 1"><style>\40import "https://example.com/a.css";</style></svg>`, "@import"},
+		{"fill attribute url", `<svg ` + ns + ` viewBox="0 0 1 1"><rect fill="url(https://example.com/p.svg#g)"/></svg>`, "url("},
+		{"filter attribute url", `<svg ` + ns + ` viewBox="0 0 1 1"><rect filter="URL('x.svg#f')"/></svg>`, "url("},
+		{"marker attribute escaped url", `<svg ` + ns + ` viewBox="0 0 1 1"><path marker-end="u\rl(x.svg#m)"/></svg>`, "url("},
+		{"mask attribute fragment", `<svg ` + ns + ` viewBox="0 0 1 1"><rect mask="url(#m)" clip-path="url( '#c' )"/></svg>`, ""},
 		{"text mentioning url", `<svg ` + ns + ` viewBox="0 0 1 1"><text>url(x)</text></svg>`, ""},
 	}
 	for _, tt := range tests {
@@ -318,5 +369,26 @@ func TestSVGShapes(t *testing.T) {
 func TestPNGNotDecodable(t *testing.T) {
 	if err := checkPNG([]byte("nope")); err == nil {
 		t.Error("garbage accepted as PNG")
+	}
+}
+
+func TestDecodeCSSEscapes(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{`plain`, `plain`},
+		{`u\72 l`, `url`},
+		{"u\\72\r\nl", `url`},
+		{"u\\72\tl", `url`},
+		{`\000075rl`, `url`},
+		{`\0000751`, "u1"},
+		{`\0 x`, "�x"},
+		{`\110000`, "�"},
+		{`\@import`, `@import`},
+		{"a\\\nb", `ab`},
+		{`end\`, `end\`},
+	}
+	for _, tt := range tests {
+		if got := decodeCSSEscapes(tt.in); got != tt.want {
+			t.Errorf("decodeCSSEscapes(%q) = %q, want %q", tt.in, got, tt.want)
+		}
 	}
 }

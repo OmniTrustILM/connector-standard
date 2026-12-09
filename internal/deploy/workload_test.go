@@ -148,3 +148,29 @@ func TestFromRenderedIncludesInitContainersAfterMain(t *testing.T) {
 		t.Errorf("init container: %+v", got[1])
 	}
 }
+
+func TestFromRenderedReadsEveryWorkload(t *testing.T) {
+	rendered := []byte(`kind: Deployment
+spec:
+  template:
+    spec:
+      containers:
+        - name: cache
+          image: redis:7
+---
+kind: StatefulSet
+spec:
+  template:
+    spec:
+      containers:
+        - name: app
+          image: example.com/app:1
+`)
+	got, err := FromRendered(rendered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Name != "cache" || got[1].Name != "app" {
+		t.Fatalf("containers: %+v", got)
+	}
+}

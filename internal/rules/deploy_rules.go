@@ -41,11 +41,14 @@ func checkChartName(ctx *Context) []Finding {
 		return nil
 	}
 	const pathPtr = kubernetesPath + "/chart/path"
-	dir, err := resolveInside(ctx.Dir, k.Chart.Path)
-	if err != nil {
+	if _, err := resolveInside(ctx.Dir, k.Chart.Path); err != nil {
 		return []Finding{errorAt("DEPLOY-001", pathPtr, "chart path: %v", err)}
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "Chart.yaml"))
+	chartYAML, err := resolveInside(ctx.Dir, filepath.Join(k.Chart.Path, "Chart.yaml"))
+	if err != nil {
+		return []Finding{errorAt("DEPLOY-001", pathPtr, "%s has no readable Chart.yaml: %v", k.Chart.Path, err)}
+	}
+	raw, err := os.ReadFile(chartYAML)
 	if err != nil {
 		return []Finding{errorAt("DEPLOY-001", pathPtr, "%s has no readable Chart.yaml: %v", k.Chart.Path, err)}
 	}
@@ -102,8 +105,9 @@ func compareImageAndPort(rule, path, what string, c deploy.Container, k *descrip
 }
 
 // chartConnectorContainer picks the connector's container of a rendered chart
-// among the main containers: the one named like the connector id, else like the
-// chart, else the first. It reports false when there is no main container.
+// among the main containers of all its workloads: the one named like the
+// connector id, else like the chart, else the first. It reports false when there
+// is no main container.
 func chartConnectorContainer(containers []deploy.Container, d *descriptor.Descriptor) (deploy.Container, bool) {
 	main := slices.DeleteFunc(slices.Clone(containers), func(c deploy.Container) bool { return c.Init })
 	if len(main) == 0 {

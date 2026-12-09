@@ -207,3 +207,29 @@ func TestWriteRefusesToWriteBrokenYAML(t *testing.T) {
 		t.Fatal("file changed")
 	}
 }
+
+func TestWriteReplacesMultilineFlowCapabilities(t *testing.T) {
+	path := writeSource(t, "spec:\n  capabilities: {\n    v1: {functionGroups: []}\n  }\n  other: 1\n")
+	if err := WriteCapabilities(path, written); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(Normalize(readCapabilities(t, path)), Normalize(written)) {
+		t.Fatal("round trip failed")
+	}
+	b, _ := os.ReadFile(path)
+	if !strings.HasPrefix(string(b), "spec:\n  capabilities:\n") || !strings.HasSuffix(string(b), "\n  other: 1\n") || strings.Contains(string(b), "}") {
+		t.Fatalf("got:\n%s", b)
+	}
+}
+
+func TestWriteReplacesMultilineFlowWithQuotedBrackets(t *testing.T) {
+	src := "spec:\n  capabilities: [ # note }\n    \"a]\\\"}\", 'b]''}',\n  ]\n  other: 1\n"
+	path := writeSource(t, src)
+	if err := WriteCapabilities(path, written); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if !strings.HasSuffix(string(b), "\n  other: 1\n") || strings.Contains(string(b), "note") || strings.Contains(string(b), "\n  ]") {
+		t.Fatalf("got:\n%s", b)
+	}
+}

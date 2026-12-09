@@ -165,37 +165,47 @@ func checkSizing(ctx *Context) []Finding {
 		findings = append(findings, quantityFindings(base+"/limits", c.Limits)...)
 	}
 	findings = append(findings, quantityFindings("/spec/sizing/host", hostQuantities(s.Host))...)
-	findings = append(findings, quantityFindings("/spec/sizing/storage", map[string]string{
-		"ephemeral":  deref(s.Storage.Ephemeral),
-		"persistent": deref(s.Storage.Persistent),
-	})...)
-	if s.Database != nil {
+	findings = append(findings, quantityFindings("/spec/sizing/storage", storageQuantities(s.Storage))...)
+	if s.Database != nil && s.Database.Initial != "" {
 		findings = append(findings, quantityFindings("/spec/sizing/database", map[string]string{"initial": s.Database.Initial})...)
 	}
 	return findings
 }
 
+// hostQuantities returns the host quantities that are set; the host fields
+// cannot tell an empty value from an absent one.
 func hostQuantities(h *descriptor.Host) map[string]string {
 	if h == nil {
 		return nil
 	}
-	return map[string]string{"cpu": h.CPU, "memory": h.Memory, "disk": h.Disk}
-}
-
-func deref(s *string) string {
-	if s == nil {
-		return ""
+	quantities := map[string]string{}
+	for name, value := range map[string]string{"cpu": h.CPU, "memory": h.Memory, "disk": h.Disk} {
+		if value != "" {
+			quantities[name] = value
+		}
 	}
-	return *s
+	return quantities
 }
 
+// storageQuantities returns the storage quantities that are present, empty
+// ones included.
+func storageQuantities(s descriptor.Storage) map[string]string {
+	quantities := map[string]string{}
+	if s.Ephemeral != nil {
+		quantities["ephemeral"] = *s.Ephemeral
+	}
+	if s.Persistent != nil {
+		quantities["persistent"] = *s.Persistent
+	}
+	return quantities
+}
+
+// quantityFindings reports every present quantity that is not a non-negative
+// Kubernetes quantity; an empty value is not a quantity.
 func quantityFindings(base string, quantities map[string]string) []Finding {
 	var findings []Finding
 	for _, name := range slices.Sorted(maps.Keys(quantities)) {
 		value := quantities[name]
-		if value == "" {
-			continue
-		}
 		q, err := resource.ParseQuantity(value)
 		switch {
 		case err != nil:

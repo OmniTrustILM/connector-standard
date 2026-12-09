@@ -154,11 +154,7 @@ func renderChart(ctx context.Context, dir string, raw []byte) ([]byte, *rules.Fi
 		return nil, nil, nil
 	}
 	chartPath := d.Spec.Deployment.Kubernetes.Chart.Path
-	chartDir, err := rules.ResolveInside(dir, chartPath)
-	if err != nil {
-		return nil, nil, nil
-	}
-	if _, err := os.Stat(filepath.Join(chartDir, "Chart.yaml")); err != nil {
+	if _, err := rules.ResolveInside(dir, filepath.Join(chartPath, "Chart.yaml")); err != nil {
 		return nil, nil, nil
 	}
 	rendered, err := deploy.RenderChart(ctx, dir, chartPath)

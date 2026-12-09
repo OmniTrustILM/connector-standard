@@ -215,3 +215,16 @@ func TestRenderChartPathOutsideTheRepository(t *testing.T) {
 		t.Fatal("no error")
 	}
 }
+
+func TestRenderChartRelativeRootWithAbsoluteSymlinkInside(t *testing.T) {
+	useFakeHelm(t)
+	repo := writeChart(t, "apiVersion: v2\nname: plain\nversion: 0.1.0\n")
+	writeFile(t, filepath.Join(repo, "values.yaml"), "a: 1\n")
+	if err := os.Symlink(filepath.Join(repo, "values.yaml"), filepath.Join(repo, "values-link.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	if _, err := RenderChart(context.Background(), ".", "."); err != nil {
+		t.Fatal(err)
+	}
+}

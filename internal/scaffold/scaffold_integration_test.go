@@ -4,8 +4,10 @@ package scaffold
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -89,17 +91,60 @@ func TestChartSelectorLabelsWinOverExtraLabels(t *testing.T) {
 	}
 }
 
-func TestChartLabelValuesStayWithin63Characters(t *testing.T) {
-	tag := strings.Repeat("v", 70)
-	d := mustRender(t, "image.tag="+tag)["Deployment"]
-	for k, v := range dig(d, "metadata", "labels").(map[string]any) {
-		if s, _ := v.(string); len(s) > 63 {
-			t.Errorf("label %s is %d characters", k, len(s))
+// labelValue is what Kubernetes accepts as a label value.
+var labelValue = regexp.MustCompile(`^(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?$`)
+
+func TestChartLabelValuesAreValid(t *testing.T) {
+	for _, tag := range []string{strings.Repeat("v", 70), "_debug", "1.0.0_", strings.Repeat("v", 62) + "_x"} {
+		t.Run(tag, func(t *testing.T) {
+			d := mustRender(t, "image.tag="+tag)["Deployment"]
+			for k, v := range dig(d, "metadata", "labels").(map[string]any) {
+				if s, _ := v.(string); len(s) > 63 || !labelValue.MatchString(s) {
+					t.Errorf("label %s=%q is not a valid label value", k, s)
+				}
+			}
+			containers := dig(d, "spec", "template", "spec", "containers").([]any)
+			if img := dig(containers[0], "image"); img != "registry.example.com/acme-ca-connector:"+tag {
+				t.Errorf("image %v does not keep the full tag", img)
+			}
+		})
+	}
+}
+
+func TestChartLabelForLongChartVersionIsValid(t *testing.T) {
+	helm, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm is not installed")
+	}
+	dir := t.TempDir()
+	if _, err := Write(dir, Params{ID: "acme-ca-connector"}); err != nil {
+		t.Fatal(err)
+	}
+	chart := filepath.Join(dir, "deploy/charts/acme-ca-connector")
+	chartYAML := filepath.Join(chart, "Chart.yaml")
+	raw, err := os.ReadFile(chartYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// "acme-ca-connector-" and this version put a dot at the 63rd character.
+	version := "1.0.0-" + strings.Repeat("a", 38) + ".b"
+	raw = []byte(strings.Replace(string(raw), "version: 0.1.0", "version: "+version, 1))
+	if err := os.WriteFile(chartYAML, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(helm, "template", "rel", chart).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d map[string]any
+	for dec := yaml.NewDecoder(bytes.NewReader(out)); dec.Decode(&d) == nil; d = nil {
+		if d["kind"] == "Deployment" {
+			break
 		}
 	}
-	containers := dig(d, "spec", "template", "spec", "containers").([]any)
-	if img := dig(containers[0], "image"); img != "registry.example.com/acme-ca-connector:"+tag {
-		t.Errorf("image %v does not keep the full tag", img)
+	got, _ := dig(d, "metadata", "labels", "helm.sh/chart").(string)
+	if len(got) > 63 || !labelValue.MatchString(got) {
+		t.Errorf("helm.sh/chart=%q is not a valid label value", got)
 	}
 }
 

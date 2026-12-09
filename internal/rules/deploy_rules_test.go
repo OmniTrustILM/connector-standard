@@ -337,3 +337,44 @@ func TestChartConnectorContainerIgnoresInitContainers(t *testing.T) {
 		t.Errorf("picked an init container: %+v", got)
 	}
 }
+
+func TestDEPLOY003FindsConnectorInALaterWorkload(t *testing.T) {
+	ctx := deployContext(t, "example-v2-connector", exampleV2Image, 8080, sizingMatching)
+	ctx.Rendered = []byte(`kind: Deployment
+spec:
+  template:
+    spec:
+      containers:
+        - name: cache
+          image: redis:7
+          ports: [{ containerPort: 6379 }]
+---
+kind: StatefulSet
+spec:
+  template:
+    spec:
+      containers:
+        - name: example-v2-connector
+          image: ` + exampleV2Image + `:1.0.0
+          ports: [{ containerPort: 8080 }]
+`)
+	if got := check(t, "DEPLOY-003", ctx); len(got) != 0 {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestDEPLOY001ChartYAMLSymlinkOutsideTheRepository(t *testing.T) {
+	ctx := deployContext(t, "example-v2-connector", exampleV2Image, 8080, sizingMatching)
+	chartYAML := filepath.Join(ctx.Dir, "deploy/charts/example-v2/Chart.yaml")
+	outside := filepath.Join(t.TempDir(), "Chart.yaml")
+	if err := os.Rename(chartYAML, outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, chartYAML); err != nil {
+		t.Fatal(err)
+	}
+	got := check(t, "DEPLOY-001", ctx)
+	if len(got) != 1 || got[0].Path != "/spec/deployment/kubernetes/chart/path" || !strings.Contains(got[0].Message, "inside the repository") {
+		t.Errorf("got %v", got)
+	}
+}

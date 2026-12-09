@@ -54,30 +54,35 @@ type document struct {
 	} `yaml:"spec"`
 }
 
-// FromRendered returns the containers of the first Deployment or StatefulSet in
-// the output of helm template: the main containers, then the init containers,
-// which include native sidecars.
+// FromRendered returns the containers of every Deployment and StatefulSet in
+// the output of helm template, workload by workload: the main containers, then
+// the init containers, which include native sidecars.
 func FromRendered(manifests []byte) ([]Container, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(manifests))
+	var containers []Container
+	workloads := 0
 	for {
 		var doc document
 		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
-			return nil, errors.New("the rendered chart has no Deployment or StatefulSet")
+			break
 		} else if err != nil {
 			return nil, fmt.Errorf("read rendered chart: %w", err)
 		}
 		if doc.Kind != "Deployment" && doc.Kind != "StatefulSet" {
 			continue
 		}
-		var containers []Container
+		workloads++
 		for _, c := range doc.Spec.Template.Spec.Containers {
 			containers = append(containers, toContainer(c, false))
 		}
 		for _, c := range doc.Spec.Template.Spec.InitContainers {
 			containers = append(containers, toContainer(c, true))
 		}
-		return containers, nil
 	}
+	if workloads == 0 {
+		return nil, errors.New("the rendered chart has no Deployment or StatefulSet")
+	}
+	return containers, nil
 }
 
 func toContainer(c podContainer, init bool) Container {

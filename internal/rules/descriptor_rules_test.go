@@ -137,6 +137,12 @@ func TestDESC006Sizing(t *testing.T) {
 			d.Spec.Sizing.Containers = nil
 			d.Spec.Sizing.Host = &descriptor.Host{CPU: "2", Memory: "8Gi", Disk: "-1Gi"}
 		}, 1, "/spec/sizing/host/disk"},
+		{"empty request", func(d *descriptor.Descriptor) {
+			d.Spec.Sizing.Containers[0].Requests["memory"] = ""
+		}, 1, "/spec/sizing/containers/0/requests/memory"},
+		{"empty persistent storage", func(d *descriptor.Descriptor) {
+			d.Spec.Sizing.Storage.Persistent = ptr("")
+		}, 1, "/spec/sizing/storage/persistent"},
 		{"bad limit quantity", func(d *descriptor.Descriptor) {
 			d.Spec.Sizing.Containers[0].Limits["memory"] = "lots"
 		}, 1, "/spec/sizing/containers/0/limits/memory"},

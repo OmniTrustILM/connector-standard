@@ -62,7 +62,7 @@ func spliceCapabilities(src []byte, c descriptor.Capabilities) ([]byte, error) {
 	if body != nil && valueOnNextLines(key, value) {
 		header = lines[keyLine]
 	}
-	end := blockEnd(lines, keyLine+1, indent)
+	end := max(blockEnd(lines, keyLine+1, indent), flowEnd(lines, value))
 	block := capabilitiesBlock(indent, header, body)
 	if header == "" && body != nil {
 		block[0] = appendComment(block[0], key, value)
@@ -157,6 +157,70 @@ func blockEnd(lines []string, from, keyIndent int) int {
 		end = i + 1
 	}
 	return end
+}
+
+// flowEnd returns the index after the line that closes a flow mapping or
+// sequence value, which may sit at the key's indentation, or 0 for any other
+// value. Brackets inside quoted scalars and comments are not counted.
+func flowEnd(lines []string, value *yaml.Node) int {
+	if value.Style&yaml.FlowStyle == 0 || (value.Kind != yaml.MappingNode && value.Kind != yaml.SequenceNode) {
+		return 0
+	}
+	var s flowScanner
+	for i := value.Line - 1; i < len(lines); i++ {
+		from := 0
+		if i == value.Line-1 {
+			from = value.Column - 1
+		}
+		if s.closes(lines[i], from) {
+			return i + 1
+		}
+	}
+	return len(lines)
+}
+
+// flowScanner tracks the bracket depth and open quote of a flow value across lines.
+type flowScanner struct {
+	depth int
+	quote byte
+}
+
+// closes scans line from the byte at from and reports whether it closes the
+// outermost bracket.
+func (s *flowScanner) closes(line string, from int) bool {
+	for j := from; j < len(line); j++ {
+		c := line[j]
+		switch {
+		case s.quote != 0:
+			j = s.skipQuoted(line, j)
+		case c == '"' || c == '\'':
+			s.quote = c
+		case c == '#' && j > 0 && (line[j-1] == ' ' || line[j-1] == '\t'):
+			return false
+		case c == '{' || c == '[':
+			s.depth++
+		case c == '}' || c == ']':
+			s.depth--
+			if s.depth == 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// skipQuoted handles the byte at j inside a quoted scalar and returns the index
+// of the last byte it consumed.
+func (s *flowScanner) skipQuoted(line string, j int) int {
+	switch line[j] {
+	case '\\':
+		if s.quote == '"' {
+			return j + 1
+		}
+	case s.quote:
+		s.quote = 0
+	}
+	return j
 }
 
 func leadingSpaces(s string) int {

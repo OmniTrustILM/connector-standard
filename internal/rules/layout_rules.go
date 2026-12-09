@@ -47,21 +47,26 @@ func checkSingleDescriptor(ctx *Context) []Finding {
 }
 
 // FindDescriptors returns the paths, relative to dir, of every descriptor in the
-// repository, without searching deploy.SkippedDirs.
+// repository, without searching deploy.SkippedDirs. A symlinked dir is followed;
+// symlinks inside the tree are not.
 func FindDescriptors(dir string) ([]string, error) {
+	root, err := deploy.RealPath(dir)
+	if err != nil {
+		return nil, err
+	}
 	var found []string
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if p != dir && deploy.SkippedDirs[d.Name()] {
+			if p != root && deploy.SkippedDirs[d.Name()] {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		if d.Name() == descriptor.FileName {
-			rel, _ := filepath.Rel(dir, p)
+			rel, _ := filepath.Rel(root, p)
 			found = append(found, filepath.ToSlash(rel))
 		}
 		return nil
@@ -110,7 +115,7 @@ func resolveInside(dir, rel string) (string, error) {
 	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("%q must be a relative path inside the repository", rel)
 	}
-	root, err := filepath.EvalSymlinks(dir)
+	root, err := deploy.RealPath(dir)
 	if err != nil {
 		return "", err
 	}

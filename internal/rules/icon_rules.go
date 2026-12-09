@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // maxIconBytes is the largest icon the standard accepts.
@@ -136,20 +137,79 @@ func checkSVGDirective(d xml.Directive) error {
 
 // checkCSS refuses @import and url() that does not point at a # fragment.
 func checkCSS(css string) error {
-	lower := strings.ToLower(css)
+	lower := strings.ToLower(decodeCSSEscapes(css))
 	if strings.Contains(lower, "@import") {
 		return fmt.Errorf("must not use @import in a style")
 	}
+	if hasExternalURL(lower) {
+		return fmt.Errorf("must not use url() with an external reference in a style")
+	}
+	return nil
+}
+
+// hasExternalURL reports whether the decoded, lower-case value holds a url()
+// that does not point at a # fragment.
+func hasExternalURL(lower string) bool {
 	for rest := lower; ; {
 		i := strings.Index(rest, "url(")
 		if i < 0 {
-			return nil
+			return false
 		}
 		rest = rest[i+len("url("):]
 		if !strings.HasPrefix(strings.TrimLeft(rest, " \t\r\n\f'\""), "#") {
-			return fmt.Errorf("must not use url() with an external reference in a style")
+			return true
 		}
 	}
+}
+
+// decodeCSSEscapes replaces CSS escapes with the characters they stand for: a
+// backslash and up to six hex digits, with one optional trailing whitespace, or
+// a backslash and any other character. An escaped newline is dropped.
+func decodeCSSEscapes(css string) string {
+	if !strings.Contains(css, "\\") {
+		return css
+	}
+	var b strings.Builder
+	for i := 0; i < len(css); i++ {
+		if css[i] != '\\' || i+1 == len(css) {
+			b.WriteByte(css[i])
+			continue
+		}
+		i = writeCSSEscape(&b, css, i+1)
+	}
+	return b.String()
+}
+
+// writeCSSEscape writes the character of the escape whose body starts at start,
+// after the backslash, and returns the index of the escape's last byte.
+func writeCSSEscape(b *strings.Builder, css string, start int) int {
+	end := start
+	for end < len(css) && end-start < 6 && isHexDigit(css[end]) {
+		end++
+	}
+	if end == start {
+		if css[start] != '\n' {
+			b.WriteByte(css[start])
+		}
+		return start
+	}
+	code, _ := strconv.ParseUint(css[start:end], 16, 32)
+	r := rune(code)
+	if r == 0 || !utf8.ValidRune(r) {
+		r = utf8.RuneError
+	}
+	b.WriteRune(r)
+	switch {
+	case strings.HasPrefix(css[end:], "\r\n"):
+		return end + 1
+	case end < len(css) && strings.IndexByte(" \t\n\r\f", css[end]) >= 0:
+		return end
+	}
+	return end - 1
+}
+
+func isHexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
 }
 
 func checkSVGElement(e xml.StartElement) error {
@@ -169,6 +229,8 @@ func checkSVGElement(e xml.StartElement) error {
 			if !strings.HasPrefix(strings.TrimSpace(a.Value), "#") {
 				return fmt.Errorf("must not use external reference %s=%q", a.Name.Local, a.Value)
 			}
+		case hasExternalURL(strings.ToLower(decodeCSSEscapes(a.Value))):
+			return fmt.Errorf("must not use url() with an external reference in %s", a.Name.Local)
 		}
 	}
 	return nil
