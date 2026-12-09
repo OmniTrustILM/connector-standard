@@ -1,6 +1,7 @@
 package descriptor
 
 import (
+	"go.yaml.in/yaml/v3"
 	"os"
 	"path/filepath"
 	"strings"
@@ -246,5 +247,33 @@ func TestBindsRejectTheOtherModesKeysAndEmptyEnv(t *testing.T) {
 	unknown := strings.Replace(host, "bind: { env: EXAMPLE_LOG_LEVEL }", "bind: { env: EXAMPLE_LOG_LEVEL, futureHint: x }", 1)
 	if violations, err := ValidateSchema([]byte(unknown)); err != nil || len(violations) != 0 {
 		t.Fatalf("an unknown bind field: %v %v", violations, err)
+	}
+}
+
+func TestParameterDefaultThroughAMergeKeyCounts(t *testing.T) {
+	for name, src := range map[string]string{
+		"inline": "name: p\ntype: string\n<<: { default: null }\nbind: { env: P }\n",
+		"alias":  "base: &base { default: null }\nparam:\n  name: p\n  type: string\n  <<: *base\n  bind: { env: P }\n",
+		"list":   "base: &base { default: x }\nparam:\n  name: p\n  type: string\n  <<: [*base]\n  bind: { env: P }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var p Parameter
+			if name == "inline" {
+				if err := yaml.Unmarshal([]byte(src), &p); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				var doc struct {
+					Param Parameter `yaml:"param"`
+				}
+				if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
+					t.Fatal(err)
+				}
+				p = doc.Param
+			}
+			if !p.HasDefault {
+				t.Fatal("a default merged in through << is not seen")
+			}
+		})
 	}
 }

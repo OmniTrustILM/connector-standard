@@ -189,12 +189,31 @@ func (p *Parameter) UnmarshalYAML(node *yaml.Node) error {
 	if err := node.Decode((*plain)(p)); err != nil {
 		return err
 	}
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if node.Content[i].Value == "default" {
-			p.HasDefault = true
+	p.HasDefault = hasKey(node, "default")
+	return nil
+}
+
+// hasKey reports whether the mapping node holds key, also through aliases
+// and merge keys (<<), as a decoder would see it.
+func hasKey(node *yaml.Node, key string) bool {
+	switch node.Kind {
+	case yaml.AliasNode:
+		return hasKey(node.Alias, key)
+	case yaml.SequenceNode:
+		for _, item := range node.Content {
+			if hasKey(item, key) {
+				return true
+			}
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			k := node.Content[i].Value
+			if k == key || (k == "<<" && hasKey(node.Content[i+1], key)) {
+				return true
+			}
 		}
 	}
-	return nil
+	return false
 }
 
 // Bind is where a parameter's value goes. Kubernetes parameters use Env,
