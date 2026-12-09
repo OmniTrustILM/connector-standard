@@ -72,6 +72,8 @@ spec:
           kinds: [EXAMPLE_CA]
     v2:
       interfaces:
+        - { code: info, version: v2 }
+        - { code: health, version: v2 }
         - { code: authority, version: v3, features: [certificateRegistration] }
   compatibility:
     platform: "^2.20.0"

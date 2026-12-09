@@ -42,7 +42,7 @@ Since: 1.0.0
 
 **Checks.** `compatibility.platform`, `compatibility.operator` and `compatibility.kubernetes` parse as semantic version ranges in the Masterminds grammar that Helm uses, for example `^2.20.0` or `>=1.29.0`.
 
-**Fix.** Write the range in that grammar. `latest`, `2.x.y.z` and free text do not parse. Mind the comparison rules in [standard.md](standard.md#compatibility).
+**Fix.** Write the range in that grammar. `latest`, `2.x.y.z` and free text do not parse. Mind the comparison rules in [standard.md](standard.md#speccompatibility-required).
 
 ## DESC-003
 
@@ -72,7 +72,7 @@ Since: 1.0.0
 
 Since: 1.0.0
 
-**Checks.** The `spec.sizing` block is consistent and stays readable by the sizing calculator. The schema (DESC-001) already requires `basis`, a `replicas.minimum` of at least 1 and a non-empty name for each container; this rule adds:
+**Checks.** The `spec.sizing` block is consistent and stays readable by the sizing calculator. The schema (DESC-001) already requires `basis`, a `replicas.minimum`, when given, of at least 1 and a non-empty name for each container; this rule adds:
 
 - `highAvailability` is null or at least 2, and at least `replicas.minimum`.
 - With `operations.multipleReplicas: false`, `replicas.minimum` is at most 1 and `highAvailability` is null.
