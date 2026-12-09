@@ -79,10 +79,10 @@ func TestRenderChartWithoutDependencies(t *testing.T) {
 		t.Errorf("output: %q", out)
 	}
 	got := calls(t, log)
-	if len(got) != 1 || !strings.HasPrefix(got[0], "template plain ") {
+	if len(got) != 1 || !strings.HasPrefix(got[0], "template -- plain ") {
 		t.Fatalf("calls: %v", got)
 	}
-	if work := strings.TrimPrefix(got[0], "template plain "); work == chart || work == "." {
+	if work := strings.TrimPrefix(got[0], "template -- plain "); work == chart || work == "." {
 		t.Error("helm ran on the checked chart, not on a copy")
 	}
 }
@@ -95,10 +95,10 @@ func TestRenderChartBuildsDependenciesOnTheCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := calls(t, log)
-	if len(got) != 2 || !strings.HasPrefix(got[0], "dependency build ") || !strings.HasPrefix(got[1], "template withdeps ") {
+	if len(got) != 2 || !strings.HasPrefix(got[0], "dependency build ") || !strings.HasPrefix(got[1], "template -- withdeps ") {
 		t.Fatalf("calls: %v", got)
 	}
-	build, template := strings.TrimPrefix(got[0], "dependency build "), strings.TrimPrefix(got[1], "template withdeps ")
+	build, template := strings.TrimPrefix(got[0], "dependency build "), strings.TrimPrefix(got[1], "template -- withdeps ")
 	if build != template || build == chart {
 		t.Errorf("both commands must run on the same temporary copy: %q %q (chart %q)", build, template, chart)
 	}
@@ -239,8 +239,36 @@ func TestRenderChartUsesAShortReleaseNameForLongChartNames(t *testing.T) {
 		if _, err := RenderChart(context.Background(), repo, "."); err != nil {
 			t.Fatal(err)
 		}
-		if got := calls(t, log); len(got) != 1 || !strings.HasPrefix(got[0], "template "+release+" ") {
+		if got := calls(t, log); len(got) != 1 || !strings.HasPrefix(got[0], "template -- "+release+" ") {
 			t.Errorf("%d characters: calls %v", len(name), got)
 		}
+	}
+}
+
+func TestRenderChartEndsOptionsBeforeTheReleaseName(t *testing.T) {
+	log := useFakeHelm(t)
+	repo := writeChart(t, "apiVersion: v2\nname: --output-dir=out\nversion: 0.1.0\n")
+	if _, err := RenderChart(context.Background(), repo, "."); err != nil {
+		t.Fatal(err)
+	}
+	got := calls(t, log)
+	if len(got) != 1 || !strings.HasPrefix(got[0], "template -- --output-dir=out ") {
+		t.Fatalf("calls: %v", got)
+	}
+}
+
+func TestRenderChartWithTMPDIRInsideTheRepository(t *testing.T) {
+	useFakeHelm(t)
+	repo := writeChart(t, "apiVersion: v2\nname: plain\nversion: 0.1.0\n")
+	tmp := filepath.Join(repo, "tmp")
+	if err := os.Mkdir(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmp)
+	if _, err := RenderChart(context.Background(), repo, "."); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(tmp); len(entries) != 0 {
+		t.Errorf("staging left %d entries in TMPDIR", len(entries))
 	}
 }

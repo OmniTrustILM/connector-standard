@@ -354,6 +354,8 @@ func TestSVGShapes(t *testing.T) {
 		{"filter attribute url", `<svg ` + ns + ` viewBox="0 0 1 1"><rect filter="URL('x.svg#f')"/></svg>`, "url("},
 		{"marker attribute escaped url", `<svg ` + ns + ` viewBox="0 0 1 1"><path marker-end="u\rl(x.svg#m)"/></svg>`, "url("},
 		{"mask attribute fragment", `<svg ` + ns + ` viewBox="0 0 1 1"><rect mask="url(#m)" clip-path="url( '#c' )"/></svg>`, ""},
+		{"url split by cdata", `<svg ` + ns + ` viewBox="0 0 1 1"><style>rect{fill:u<![CDATA[rl(https://example.com/p.svg#g)]]>}</style></svg>`, "url("},
+		{"style url before a child element", `<svg ` + ns + ` viewBox="0 0 1 1"><style>rect{fill:url(x.png)}<g/></style></svg>`, "url("},
 		{"text mentioning url", `<svg ` + ns + ` viewBox="0 0 1 1"><text>url(x)</text></svg>`, ""},
 	}
 	for _, tt := range tests {

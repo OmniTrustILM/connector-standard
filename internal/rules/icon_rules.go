@@ -76,7 +76,7 @@ func checkPNG(data []byte) error {
 func checkSVG(data []byte) error {
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	var root *xml.StartElement
-	inStyle := false
+	var style styleText
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
@@ -95,15 +95,18 @@ func checkSVG(data []byte) error {
 				return fmt.Errorf("must not reference a stylesheet with xml-stylesheet")
 			}
 		case xml.CharData:
-			if inStyle {
-				if err := checkCSS(string(t)); err != nil {
-					return err
-				}
+			if style.open {
+				style.text.Write(t)
 			}
 		case xml.EndElement:
-			inStyle = false
+			if err := style.close(); err != nil {
+				return err
+			}
 		case xml.StartElement:
-			inStyle = strings.EqualFold(t.Name.Local, "style")
+			if err := style.close(); err != nil {
+				return err
+			}
+			style.open = strings.EqualFold(t.Name.Local, "style")
 			if root == nil {
 				if t.Name.Local != "svg" {
 					return fmt.Errorf("the root element must be svg")
@@ -119,6 +122,24 @@ func checkSVG(data []byte) error {
 		return fmt.Errorf("not a valid SVG: no root element")
 	}
 	return checkSVGSquare(*root)
+}
+
+// styleText collects the character data of a style element, CDATA sections
+// included, so that the CSS is checked as one text.
+type styleText struct {
+	open bool
+	text strings.Builder
+}
+
+// close checks the collected CSS, if a style element is open, and ends it.
+func (s *styleText) close() error {
+	if !s.open {
+		return nil
+	}
+	s.open = false
+	css := s.text.String()
+	s.text.Reset()
+	return checkCSS(css)
 }
 
 // checkSVGDirective refuses entity declarations and a DOCTYPE that names an

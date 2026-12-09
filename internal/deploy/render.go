@@ -51,11 +51,15 @@ func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	stage, err := os.MkdirTemp("", "connector-check-repo-")
+	tmp, err := os.MkdirTemp("", "connector-check-repo-")
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(stage)
+	defer os.RemoveAll(tmp)
+	stage, err := RealPath(tmp)
+	if err != nil {
+		return nil, err
+	}
 
 	chartDir := filepath.Join(stage, chartPath)
 	if !inside(stage, chartDir) {
@@ -88,7 +92,7 @@ func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error)
 	if len(release) > maxReleaseName {
 		release = shortReleaseName
 	}
-	return runHelm(ctx, helm, "template", release, chartDir)
+	return runHelm(ctx, helm, "template", "--", release, chartDir)
 }
 
 // RealPath returns dir as an absolute path with every symlink resolved, so
@@ -101,7 +105,8 @@ func RealPath(dir string) (string, error) {
 	return filepath.EvalSymlinks(abs)
 }
 
-// stageRepository copies the tree under root into stage, without SkippedDirs.
+// stageRepository copies the tree under root into stage, without SkippedDirs
+// and without stage itself, which is inside root when TMPDIR is.
 // A symlink is recreated pointing at the staged copy of its target; one that
 // resolves outside root is refused, and a dangling one is left out.
 func stageRepository(root, stage string) error {
@@ -116,7 +121,7 @@ func stageRepository(root, stage string) error {
 		target := filepath.Join(stage, rel)
 		switch {
 		case d.IsDir():
-			if SkippedDirs[d.Name()] {
+			if SkippedDirs[d.Name()] || path == stage {
 				return filepath.SkipDir
 			}
 			return os.Mkdir(target, 0o755)
