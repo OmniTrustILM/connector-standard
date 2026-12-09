@@ -409,3 +409,20 @@ func TestRenderChartRefusesOutsideSymlinkReachedThroughAnInsideDirectorySymlink(
 		})
 	}
 }
+
+func TestRenderChartRefusesLegacyRequirementsFiles(t *testing.T) {
+	for _, file := range []string{"requirements.yaml", "requirements.lock"} {
+		t.Run(file, func(t *testing.T) {
+			log := useFakeHelm(t)
+			chart := writeChart(t, "apiVersion: v2\nname: app\nversion: 0.1.0\ndependencies:\n  - {name: lib, version: 1.0.0, repository: oci://example.com/charts}\n")
+			writeFile(t, filepath.Join(chart, file), "dependencies:\n  - {name: outside, version: 1.0.0, repository: file:///outside}\n")
+			_, err := RenderChart(context.Background(), chart, ".")
+			if err == nil || !strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), "Chart.yaml") {
+				t.Fatalf("got %v", err)
+			}
+			if _, statErr := os.Stat(log); statErr == nil {
+				t.Errorf("helm ran: %v", calls(t, log))
+			}
+		})
+	}
+}

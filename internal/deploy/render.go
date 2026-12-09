@@ -80,6 +80,9 @@ func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error)
 	if err := refuseOutsideLinks(stage, chartDir, outsideLinks); err != nil {
 		return nil, err
 	}
+	if err := refuseLegacyRequirements(chartDir); err != nil {
+		return nil, err
+	}
 	raw, err := os.ReadFile(filepath.Join(chartDir, "Chart.yaml"))
 	if err != nil {
 		return nil, fmt.Errorf("read Chart.yaml: %w", err)
@@ -110,6 +113,22 @@ func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error)
 		release = shortReleaseName
 	}
 	return runHelm(ctx, helm, nil, "template", "--", release, chartDir)
+}
+
+// refuseLegacyRequirements refuses a chart with requirements.yaml or
+// requirements.lock, which Helm still reads for dependencies but the checks on
+// Chart.yaml and Chart.lock do not cover.
+func refuseLegacyRequirements(chartDir string) error {
+	for _, file := range []string{"requirements.yaml", "requirements.lock"} {
+		_, err := os.Lstat(filepath.Join(chartDir, file))
+		if err == nil {
+			return fmt.Errorf("the chart has %s: declare its dependencies in Chart.yaml and Chart.lock instead", file)
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // buildDependencies runs helm dependency build with a Helm repository
