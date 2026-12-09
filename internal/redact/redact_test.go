@@ -1,6 +1,9 @@
 package redact
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestURL(t *testing.T) {
 	for in, want := range map[string]string{
@@ -24,6 +27,17 @@ func TestTextRedactsPastAnApostrophe(t *testing.T) {
 	} {
 		if got := Text(in); got != want {
 			t.Errorf("Text(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestTextRedactsMalformedCredentialsWithAQuote(t *testing.T) {
+	for _, in := range []string{
+		`Error: https://user:prefix"SECRET_SUFFIX@charts.example.com/index.yaml: 401`,
+		`parse "https://user:prefix\"SECRET_SUFFIX@charts.example.com/index.yaml": net/url: invalid userinfo`,
+	} {
+		if got := Text(in); strings.Contains(got, "SECRET_SUFFIX") || strings.Contains(got, "prefix") {
+			t.Errorf("Text(%q) = %q, leaks the password", in, got)
 		}
 	}
 }
