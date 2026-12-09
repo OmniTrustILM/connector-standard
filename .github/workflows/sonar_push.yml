@@ -39,7 +39,4 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: >
-            -Dsonar.host.url=https://sonarcloud.io
-            -Dsonar.projectKey=OmniTrustILM_connector-standard
-            -Dsonar.organization=ilm
             -Dsonar.qualitygate.wait=true

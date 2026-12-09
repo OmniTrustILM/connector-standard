@@ -180,12 +180,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN:  ${{ secrets.SONAR_TOKEN }}
         with:
-          # Project identity and the quality-gate wait are workflow-owned and
-          # cannot be overridden by PR-controlled files.
+          # Project key and organization come from sonar-project.properties,
+          # pinned to the base branch above; the quality-gate wait is workflow-owned.
           args: >
-            -Dsonar.host.url=https://sonarcloud.io
-            -Dsonar.projectKey=OmniTrustILM_connector-standard
-            -Dsonar.organization=ilm
             -Dsonar.qualitygate.wait=true
             -Dsonar.scm.revision=${{ env.HEAD_SHA }}
             -Dsonar.pullrequest.key=${{ env.PR_NUMBER }}
