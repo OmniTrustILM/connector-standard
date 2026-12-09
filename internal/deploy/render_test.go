@@ -383,3 +383,29 @@ func TestRenderChartRegistersHTTPRepositoriesInAPrivateConfig(t *testing.T) {
 		t.Error("the user's repository configuration was written to")
 	}
 }
+
+func TestRenderChartRefusesOutsideSymlinkReachedThroughAnInsideDirectorySymlink(t *testing.T) {
+	for name, chartYAML := range map[string]string{
+		"in the chart":       "apiVersion: v2\nname: app\nversion: 0.1.0\n",
+		"in a local library": fmt.Sprintf(appWithLib, "file://lib-link"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			useFakeHelm(t)
+			repo := t.TempDir()
+			writeFile(t, filepath.Join(repo, "charts/app/Chart.yaml"), chartYAML)
+			writeFile(t, filepath.Join(repo, "charts/shared-lib/Chart.yaml"), "apiVersion: v2\nname: lib\nversion: 0.1.0\ntype: library\n")
+			if err := os.Symlink("../shared-lib", filepath.Join(repo, "charts/app/lib-link")); err != nil {
+				t.Fatal(err)
+			}
+			outside := filepath.Join(t.TempDir(), "secret.txt")
+			writeFile(t, outside, "secret")
+			if err := os.Symlink(outside, filepath.Join(repo, "charts/shared-lib/file.txt")); err != nil {
+				t.Fatal(err)
+			}
+			_, err := RenderChart(context.Background(), repo, "charts/app")
+			if err == nil || !strings.Contains(err.Error(), "charts/shared-lib/file.txt resolves outside the repository") {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}

@@ -51,12 +51,14 @@ func TestFutureFieldsAreAccepted(t *testing.T) {
 
 func TestInvalidDescriptors(t *testing.T) {
 	tests := map[string]string{
-		"missing-id.yaml":      "/metadata/id",
-		"bad-lifecycle.yaml":   "/metadata/lifecycle",
-		"no-deployment.yaml":   "/spec/deployment",
-		"two-binds.yaml":       "/spec/deployment/kubernetes/parameters/0/bind",
-		"bad-api-version.yaml": "/apiVersion",
-		"bad-basis.yaml":       "/spec/sizing/basis",
+		"missing-id.yaml":             "/metadata/id",
+		"bad-lifecycle.yaml":          "/metadata/lifecycle",
+		"no-deployment.yaml":          "/spec/deployment",
+		"two-binds.yaml":              "/spec/deployment/kubernetes/parameters/0/bind",
+		"bad-api-version.yaml":        "/apiVersion",
+		"bad-basis.yaml":              "/spec/sizing/basis",
+		"empty-operator-range.yaml":   "/spec/compatibility/operator",
+		"empty-kubernetes-range.yaml": "/spec/compatibility/kubernetes",
 	}
 	for file, want := range tests {
 		t.Run(file, func(t *testing.T) {

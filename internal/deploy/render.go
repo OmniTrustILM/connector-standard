@@ -181,14 +181,53 @@ func checkLocalDependencies(stage, chartDir, file string, deps []dependency, out
 }
 
 // refuseOutsideLinks reports the first of outsideLinks, paths relative to
-// stage, that lies in dir.
+// stage, that lies in dir or in a directory reachable from it through
+// directory symlinks, as helm would read it there.
 func refuseOutsideLinks(stage, dir string, outsideLinks []string) error {
+	if len(outsideLinks) == 0 {
+		return nil
+	}
+	dirs, err := reachableDirs(dir)
+	if err != nil {
+		return err
+	}
 	for _, rel := range outsideLinks {
-		if inside(dir, filepath.Join(stage, rel)) {
-			return fmt.Errorf("symlink %s resolves outside the repository", filepath.ToSlash(rel))
+		for _, d := range dirs {
+			if inside(d, filepath.Join(stage, rel)) {
+				return fmt.Errorf("symlink %s resolves outside the repository", filepath.ToSlash(rel))
+			}
 		}
 	}
 	return nil
+}
+
+// reachableDirs returns the resolved path of dir and of every directory a
+// symlink below it leads to, recursively; a missing dir yields none.
+func reachableDirs(dir string) ([]string, error) {
+	var dirs []string
+	seen := map[string]bool{}
+	var visit func(string) error
+	visit = func(d string) error {
+		real, err := filepath.EvalSymlinks(d)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil || seen[real] {
+			return err
+		}
+		seen[real] = true
+		dirs = append(dirs, real)
+		return filepath.WalkDir(real, func(path string, e fs.DirEntry, err error) error {
+			if err != nil || e.Type()&fs.ModeSymlink == 0 {
+				return err
+			}
+			if info, err := os.Stat(path); err == nil && info.IsDir() {
+				return visit(path)
+			}
+			return nil
+		})
+	}
+	return dirs, visit(dir)
 }
 
 // RealPath returns dir as an absolute path with every symlink resolved, so

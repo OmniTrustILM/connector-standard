@@ -76,8 +76,8 @@
           "required": ["platform"],
           "properties": {
             "platform": { "type": "string", "minLength": 1 },
-            "operator": { "type": "string" },
-            "kubernetes": { "type": "string" },
+            "operator": { "type": "string", "minLength": 1 },
+            "kubernetes": { "type": "string", "minLength": 1 },
             "architectures": { "type": "array", "items": { "type": "string" } },
             "targets": {
               "type": "array",

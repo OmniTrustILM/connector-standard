@@ -33,13 +33,16 @@ func Probe(ctx context.Context, baseURL string, client *http.Client) (descriptor
 	noRedirect := *client
 	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	client = &noRedirect
-	base := strings.TrimRight(baseURL, "/")
-	v1Body, err := fetch(ctx, client, base+"/v1")
+	base, err := url.Parse(baseURL)
+	if err != nil {
+		return descriptor.Capabilities{}, "", "", fmt.Errorf("base URL %s: %w", redact.URL(baseURL), withoutURL(err))
+	}
+	v1Body, err := fetch(ctx, client, endpoint(base, "/v1"))
 	if err != nil {
 		return descriptor.Capabilities{}, "", "", err
 	}
 	var warning string
-	v2Body, err := fetch(ctx, client, base+"/v2/info")
+	v2Body, err := fetch(ctx, client, endpoint(base, "/v2/info"))
 	var status *statusError
 	if v1Body != nil && errors.As(err, &status) && status.code >= http.StatusInternalServerError {
 		warning = fmt.Sprintf("%v; treating v2 as not offered", err)
@@ -67,6 +70,16 @@ func Probe(ctx context.Context, baseURL string, client *http.Client) (descriptor
 		return descriptor.Capabilities{}, "", "", errors.New("the connector reports no function groups and no interfaces")
 	}
 	return c, id, warning, nil
+}
+
+// endpoint returns base with path appended to its path, keeping its query and
+// dropping its fragment.
+func endpoint(base *url.URL, path string) string {
+	u := *base
+	u.Path = strings.TrimRight(u.Path, "/") + path
+	u.RawPath = ""
+	u.Fragment, u.RawFragment = "", ""
+	return u.String()
 }
 
 // fetch returns the body of a 200 answer, nil for a 404 and an error otherwise.

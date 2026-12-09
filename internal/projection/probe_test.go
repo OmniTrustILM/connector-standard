@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -197,5 +198,39 @@ func TestProbeRedirectIsError(t *testing.T) {
 	}
 	if _, _, _, err := Probe(context.Background(), srv.URL, nil); err == nil {
 		t.Fatal("the default client followed the redirect")
+	}
+}
+
+type urlRecorder struct{ urls []string }
+
+func (r *urlRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.urls = append(r.urls, req.URL.String())
+	return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody, Request: req}, nil
+}
+
+func TestProbeJoinsEndpointsOntoTheBasePath(t *testing.T) {
+	for base, want := range map[string][]string{
+		"https://host/base?token=abc":      {"https://host/base/v1?token=abc", "https://host/base/v2/info?token=abc"},
+		"https://host/base/":               {"https://host/base/v1", "https://host/base/v2/info"},
+		"https://host":                     {"https://host/v1", "https://host/v2/info"},
+		"https://host/base/?token=abc#top": {"https://host/base/v1?token=abc", "https://host/base/v2/info?token=abc"},
+	} {
+		rec := &urlRecorder{}
+		_, _, _, _ = Probe(context.Background(), base, &http.Client{Transport: rec})
+		if !reflect.DeepEqual(rec.urls, want) {
+			t.Errorf("%s: requested %v, want %v", base, rec.urls, want)
+		}
+	}
+}
+
+func TestProbeErrorsHideTheQueryOfTheBaseURL(t *testing.T) {
+	srv := serve(t, status(403, nil), status(404, nil))
+	u := strings.Replace(srv.URL, "http://", "http://user:s3cr3t@", 1) + "/?token=t0ken"
+	_, _, _, err := Probe(context.Background(), u, srv.Client())
+	if err == nil || !strings.Contains(err.Error(), "403") || strings.Contains(err.Error(), "s3cr3t") || strings.Contains(err.Error(), "t0ken") {
+		t.Fatalf("got %v", err)
+	}
+	if _, _, _, err := Probe(context.Background(), "http://h:bad/?token=t0ken", nil); err == nil || strings.Contains(err.Error(), "t0ken") {
+		t.Fatalf("unparseable base: got %v", err)
 	}
 }
