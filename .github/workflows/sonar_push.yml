@@ -40,6 +40,6 @@ jobs:
         with:
           args: >
             -Dsonar.host.url=https://sonarcloud.io
-            -Dsonar.projectKey=ilm_connector-standard
+            -Dsonar.projectKey=OmniTrustILM_connector-standard
             -Dsonar.organization=ilm
             -Dsonar.qualitygate.wait=true
