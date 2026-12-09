@@ -97,20 +97,34 @@ func checkSuccessor(ctx *Context) []Finding {
 }
 
 func checkSecretBinding(ctx *Context) []Finding {
-	if ctx.Descriptor == nil || ctx.Descriptor.Spec.Deployment.Kubernetes == nil {
+	if ctx.Descriptor == nil {
 		return nil
 	}
 	var findings []Finding
-	for i, p := range ctx.Descriptor.Spec.Deployment.Kubernetes.Parameters {
+	if k := ctx.Descriptor.Spec.Deployment.Kubernetes; k != nil {
+		findings = append(findings, secretParameterFindings("/spec/deployment/kubernetes/parameters", k.Parameters, bindsToSecret,
+			"secretRef with a name and a key, or to secretFile with a path")...)
+	}
+	if e := ctx.Descriptor.Spec.Deployment.External; e != nil {
+		findings = append(findings, secretParameterFindings("/spec/deployment/external/parameters", e.Parameters, hostBindsToSecret,
+			"secretStore with a name, or to secretFile with a path")...)
+	}
+	return findings
+}
+
+// secretParameterFindings reports every secret parameter under base that
+// binds is false for, or that has a default; want names the allowed binds.
+func secretParameterFindings(base string, params []descriptor.Parameter, binds func(descriptor.Bind) bool, want string) []Finding {
+	var findings []Finding
+	for i, p := range params {
 		if !p.Secret {
 			continue
 		}
-		path := fmt.Sprintf("/spec/deployment/kubernetes/parameters/%d", i)
-		if !bindsToSecret(p.Bind) {
-			findings = append(findings, errorAt(ruleDesc004, path,
-				"secret parameter %s must bind to secretRef with a name and a key, or to secretFile with a path", p.Name))
+		path := fmt.Sprintf("%s/%d", base, i)
+		if !binds(p.Bind) {
+			findings = append(findings, errorAt(ruleDesc004, path, "secret parameter %s must bind to %s", p.Name, want))
 		}
-		if p.Default != nil {
+		if p.HasDefault || p.Default != nil {
 			findings = append(findings, errorAt(ruleDesc004, path, "secret parameter %s must not have a default", p.Name))
 		}
 	}
@@ -127,6 +141,19 @@ func bindsToSecret(b descriptor.Bind) bool {
 	return b.SecretFile != nil && b.SecretFile.Path != ""
 }
 
+// hostBindsToSecret reports whether a host parameter binds to the operating
+// system's secret store or to a file, and not to an environment variable or a
+// configuration key.
+func hostBindsToSecret(b descriptor.Bind) bool {
+	if b.Env != "" || b.ConfigKey != nil {
+		return false
+	}
+	if b.SecretStore != nil {
+		return b.SecretStore.Name != ""
+	}
+	return b.SecretFile != nil && b.SecretFile.Path != ""
+}
+
 func checkSizing(ctx *Context) []Finding {
 	if ctx.Descriptor == nil || ctx.Descriptor.Spec.Sizing == nil {
 		return nil
@@ -134,9 +161,6 @@ func checkSizing(ctx *Context) []Finding {
 	spec := ctx.Descriptor.Spec
 	s := spec.Sizing
 	findings := replicaFindings(spec)
-	if s.Host != nil && len(s.Containers) > 0 {
-		findings = append(findings, errorAt(ruleDesc006, "/spec/sizing/host", "host and containers exclude each other"))
-	}
 	if s.Database != nil && !spec.Requirements.Database {
 		findings = append(findings, errorAt(ruleDesc006, "/spec/sizing/database", "database sizing needs requirements.database: true"))
 	}

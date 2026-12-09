@@ -140,8 +140,27 @@ spec:
           bind: { env: JAVA_OPTS }
     external:
       description: Installed on a host that can reach the target service.
+      port: 8443
+      parameters:
+        - name: TargetUrl
+          title: Target URL
+          type: string
+          required: true
+          bind: { configKey: { key: "Target:Url", file: settings.json } }
+        - name: TargetPassword
+          type: string
+          secret: true
+          bind: { secretStore: { name: example-authority-connector/target-password } }
+      requirements:
+        - The host can reach the certificate authority API.
       artifacts:
-        - { name: installer, type: msi, os: windows }
+        - name: installer
+          type: msi
+          os: windows
+          arch: amd64
+          url: https://downloads.example.com/example-authority-connector/installer.msi
+          sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          signed: true
       docs: deployment.md
 ```
 
@@ -222,14 +241,14 @@ What the connector needs to run, so the sizing calculator can include it. State 
 | `basis` (required) | `measured` or `estimated`. |
 | `replicas` | `minimum`, at least 1, and `highAvailability`, the count recommended for high availability. |
 | `containers` | Requests and limits of one replica, one entry per container of the pod, sidecars and init containers included. Names are non-empty and distinct. |
-| `host` | For a connector installed outside Kubernetes: `cpu`, `memory`, `disk` and the operating system, in place of `containers`. |
+| `host` | For the installation outside Kubernetes (`deployment.external`): `cpu`, `memory`, `disk` and the operating system. `containers` sizes the Kubernetes deployment; a connector offered both ways sets both. |
 | `storage` | `ephemeral` and `persistent` disk needs. |
 | `database` | `initial` database size; only with `requirements.database: true`. |
 | `scalesWith` | What makes the need grow. |
 | `profiles` | Optional named load tiers that replace the figures above. Add one only when you measured it. |
 | `notes` | Instructions the calculator shows with its result. |
 
-Rules: `highAvailability` is null or at least 2 and at least `minimum`. A connector that must not run more than one replica (`operations.multipleReplicas: false`) has `minimum` of at most 1 and `highAvailability: null`; say in `notes` how availability is reached instead. `host` and `containers` exclude each other. All quantities are non-negative Kubernetes quantities (`100m`, `256Mi`, `1Gi`).
+Rules: `highAvailability` is null or at least 2 and at least `minimum`. A connector that must not run more than one replica (`operations.multipleReplicas: false`) has `minimum` of at most 1 and `highAvailability: null`; say in `notes` how availability is reached instead. All quantities are non-negative Kubernetes quantities (`100m`, `256Mi`, `1Gi`).
 
 How the requests and limits of the chart and the operator manifest are compared with these figures is stated in [DEPLOY-004](rules.md#deploy-004).
 
@@ -252,7 +271,23 @@ At least one of `kubernetes` and `external`.
 | `port` | Port the connector serves on. |
 | `parameters` | The settings a user can change; see below. |
 
-`external` describes a connector installed outside Kubernetes: `description`, `artifacts` (each with `name`, `type`, `os`) and `docs`, the page that explains the installation.
+`external` describes a connector installed outside Kubernetes, for example as a service on a host from a signed installer:
+
+| Field | Meaning |
+|---|---|
+| `description` | How and where the connector is installed, in words. |
+| `port` | Port the installed connector serves on. |
+| `parameters` | The settings a user can change, with the host binds below. |
+| `requirements` | What the host needs, in words, for example joining a domain or running as a managed service account. |
+| `artifacts` | What is installed: `name`, `type` (for example `msi`), `os`, `arch`, `url` to download it, `sha256` (lower-case hex) of the file, and `signed` when the file carries a code signature. |
+| `docs` | The page that explains the installation. |
+
+A host parameter has the same fields as a Kubernetes parameter, but its `bind` places the value in exactly one of these places:
+
+- `env`: an environment variable of the service.
+- `configKey`: a key (`key`) in the configuration file (`file`, optional) that the deployment page names.
+- `secretStore`: an entry (`name`) in the operating system's secret store.
+- `secretFile`: a file (`path`) on the host that holds the value.
 
 **Parameters.** A parameter has `name`, `type` (`string`, `integer`, `boolean`, `enum` or `image`) and `bind`, and optionally `title`, `description`, `default`, `required`, `secret`, `advanced` and `group`. `bind` places the value in exactly one place:
 
@@ -263,15 +298,16 @@ At least one of `kubernetes` and `external`.
 
 A parameter cannot place a value anywhere else.
 
-These four binds are all of v1. A ConfigMap or CA-bundle bind, a Secret name taken from a chart value, the values of an `enum`, and parameters or sizing for one of several sidecars are not part of v1. They can be added later as optional fields, which keeps existing descriptors valid.
+These four Kubernetes binds are all of v1. A ConfigMap or CA-bundle bind, a Secret name taken from a chart value, the values of an `enum`, and parameters or sizing for one of several sidecars are not part of v1. They can be added later as optional fields, which keeps existing descriptors valid.
 
 ### Sensitive information
 
-Checked by connector-check: DESC-004 (a `secret: true` parameter binds to a usable `secretRef` or `secretFile` and has no `default`). Not checked by connector-check: the other points below.
+Checked by connector-check: DESC-004 (a `secret: true` parameter binds to a usable `secretRef` or `secretFile`, or for a host parameter `secretStore` or `secretFile`, and has no `default`). Not checked by connector-check: the other points below.
 
 Sensitive values never appear in Helm values, operator manifests, the descriptor or the catalog. A deployment refers to a Secret that exists outside it (`existingSecret` in the charts, `secretRefs` in the `Connector` resource). The Secret can be created by hand, by the platform or synchronized from a vault.
 
-- Every parameter marked `secret: true` binds to `secretRef` (`name` and `key`) or `secretFile` (`path`), never to `env`, and has no `default`.
+- Every Kubernetes parameter marked `secret: true` binds to `secretRef` (`name` and `key`) or `secretFile` (`path`), never to `env`, and has no `default`.
+- Every host parameter marked `secret: true` binds to `secretStore` (`name`) or `secretFile` (`path`), never to `env` or `configKey`, and has no `default`.
 - The image runs with its default command and arguments; no deployment changes the entrypoint.
 - Never log a secret, return it from the info, health or metrics endpoints, or write it to the descriptor.
 - Reading a secret from a file (a `<NAME>_FILE` variable that holds a path) is welcome but not required.

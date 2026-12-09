@@ -56,9 +56,9 @@ Since: 1.0.0
 
 Since: 1.0.0
 
-**Checks.** A deployment parameter with `secret: true` is bound to `secretRef` with a non-empty `name` and `key`, or to `secretFile` with a non-empty `path`, never to `env` or `image`, and has no `default`. A value in an environment variable or a default is written into the workload or the descriptor; a reference to a Secret is not.
+**Checks.** A Kubernetes parameter (`spec.deployment.kubernetes.parameters`) with `secret: true` is bound to `secretRef` with a non-empty `name` and `key`, or to `secretFile` with a non-empty `path`, never to `env` or `image`, and has no `default`. A host parameter (`spec.deployment.external.parameters`) with `secret: true` is bound to `secretStore` with a non-empty `name`, or to `secretFile` with a non-empty `path`, never to `env` or `configKey`, and has no `default`. A value in an environment variable, a configuration file or a default is written into the workload, the host configuration or the descriptor; a reference to a secret is not.
 
-**Fix.** Change `bind` of the parameter to `secretRef` (`name` and `key` of a Secret that exists outside the deployment) or to `secretFile` (a path the Secret is mounted at), and remove its `default`. If the value is not sensitive, remove `secret: true`.
+**Fix.** For a Kubernetes parameter, change `bind` to `secretRef` (`name` and `key` of a Secret that exists outside the deployment) or to `secretFile` (a path the Secret is mounted at). For a host parameter, change `bind` to `secretStore` (the name of an entry in the operating system's secret store) or to `secretFile` (a file on the host that holds the value). Remove its `default`. If the value is not sensitive, remove `secret: true`.
 
 ## DESC-005
 
@@ -76,12 +76,11 @@ Since: 1.0.0
 
 - `highAvailability` is null or at least 2, and at least `replicas.minimum`.
 - With `operations.multipleReplicas: false`, `replicas.minimum` is at most 1 and `highAvailability` is null.
-- `host` and `containers` are not both set.
 - `database` is set only when `requirements.database` is true.
 - Container names are distinct; `connector` and `metadata.id` both name the connector container, so they count as the same name.
 - Every quantity that is present (requests, limits, storage, database, host), an empty one included, is a Kubernetes quantity such as `100m`, `256Mi` or `1Gi`, and is not negative.
 
-The rule reports nothing when `spec.sizing` is absent.
+`host` and `containers` may both be set: `host` sizes the installation outside Kubernetes and `containers` the Kubernetes deployment. The rule reports nothing when `spec.sizing` is absent.
 
 **Fix.** Correct the field named in the finding.
 

@@ -57,6 +57,8 @@ func TestInvalidDescriptors(t *testing.T) {
 		"two-binds.yaml":              "/spec/deployment/kubernetes/parameters/0/bind",
 		"bad-api-version.yaml":        "/apiVersion",
 		"bad-basis.yaml":              "/spec/sizing/basis",
+		"bad-sha256.yaml":             "/spec/deployment/external/artifacts/0/sha256",
+		"config-key-without-key.yaml": "/spec/deployment/external/parameters/0/bind",
 		"empty-operator-range.yaml":   "/spec/compatibility/operator",
 		"empty-kubernetes-range.yaml": "/spec/compatibility/kubernetes",
 	}
@@ -94,6 +96,27 @@ func TestParseReadsSizing(t *testing.T) {
 	k := d.Spec.Deployment.Kubernetes
 	if k.Port != 8080 || k.Chart.Path != "deploy/charts/example-authority-connector" || k.Parameters[0].Bind.Env != "JAVA_OPTS" {
 		t.Fatalf("kubernetes = %+v", k)
+	}
+}
+
+func TestParseReadsExternalDeployment(t *testing.T) {
+	d, err := Parse(readTestdata(t, "valid", "example-external-connector.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := d.Spec.Deployment.External
+	if e.Port != 8443 || len(e.Requirements) != 2 || len(e.Parameters) != 4 {
+		t.Fatalf("external = %+v", e)
+	}
+	if b := e.Parameters[0].Bind; b.ConfigKey == nil || b.ConfigKey.Key != "Target:Url" || b.ConfigKey.File != "settings.json" {
+		t.Fatalf("configKey bind = %+v", b)
+	}
+	if b := e.Parameters[2].Bind; b.SecretStore == nil || b.SecretStore.Name != "example-external-connector/target-password" {
+		t.Fatalf("secretStore bind = %+v", b)
+	}
+	a := e.Artifacts[0]
+	if a.URL == "" || a.Arch != "amd64" || len(a.SHA256) != 64 || !a.Signed {
+		t.Fatalf("artifact = %+v", a)
 	}
 }
 
@@ -188,5 +211,40 @@ func TestSchemaViolations(t *testing.T) {
 			}
 			t.Fatalf("no violation at %q in %v", tt.path, violations)
 		})
+	}
+}
+
+func TestBindsRejectTheOtherModesKeysAndEmptyEnv(t *testing.T) {
+	kubernetes := string(readTestdata(t, "valid", "example-authority-connector.yaml"))
+	host := string(readTestdata(t, "valid", "example-external-connector.yaml"))
+	tests := []struct{ name, src, old, new, path string }{
+		{"kubernetes secretRef with configKey", kubernetes, "bind: { env: JAVA_OPTS }", "bind: { secretRef: { name: s, key: k }, configKey: { key: k } }", "/spec/deployment/kubernetes/parameters/0/bind"},
+		{"kubernetes secretRef with secretStore", kubernetes, "bind: { env: JAVA_OPTS }", "bind: { secretRef: { name: s, key: k }, secretStore: { name: s } }", "/spec/deployment/kubernetes/parameters/0/bind"},
+		{"kubernetes empty env", kubernetes, "bind: { env: JAVA_OPTS }", `bind: { env: "" }`, "/spec/deployment/kubernetes/parameters/0/bind/env"},
+		{"host secretStore with secretRef", host, "bind: { secretStore: { name: example-external-connector/target-password } }", "bind: { secretStore: { name: s }, secretRef: { name: s, key: k } }", "/spec/deployment/external/parameters/2/bind"},
+		{"host env with image", host, "bind: { env: EXAMPLE_LOG_LEVEL }", "bind: { env: EXAMPLE_LOG_LEVEL, image: { container: c } }", "/spec/deployment/external/parameters/1/bind"},
+		{"host empty env", host, "bind: { env: EXAMPLE_LOG_LEVEL }", `bind: { env: "" }`, "/spec/deployment/external/parameters/1/bind/env"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			raw := strings.Replace(tt.src, tt.old, tt.new, 1)
+			if raw == tt.src {
+				t.Fatalf("fixture has no %q", tt.old)
+			}
+			violations, err := ValidateSchema([]byte(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range violations {
+				if v.Path == tt.path {
+					return
+				}
+			}
+			t.Fatalf("no violation at %q in %v", tt.path, violations)
+		})
+	}
+	unknown := strings.Replace(host, "bind: { env: EXAMPLE_LOG_LEVEL }", "bind: { env: EXAMPLE_LOG_LEVEL, futureHint: x }", 1)
+	if violations, err := ValidateSchema([]byte(unknown)); err != nil || len(violations) != 0 {
+		t.Fatalf("an unknown bind field: %v %v", violations, err)
 	}
 }

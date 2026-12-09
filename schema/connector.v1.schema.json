@@ -207,6 +207,9 @@
               "type": "object",
               "properties": {
                 "description": { "type": "string" },
+                "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                "parameters": { "type": "array", "items": { "$ref": "#/$defs/hostParameter" } },
+                "requirements": { "type": "array", "items": { "type": "string", "minLength": 1 } },
                 "artifacts": {
                   "type": "array",
                   "items": {
@@ -214,7 +217,11 @@
                     "properties": {
                       "name": { "type": "string" },
                       "type": { "type": "string" },
-                      "os": { "type": "string" }
+                      "os": { "type": "string" },
+                      "url": { "type": "string" },
+                      "arch": { "type": "string" },
+                      "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                      "signed": { "type": "boolean" }
                     }
                   }
                 },
@@ -231,7 +238,7 @@
       "type": "object",
       "additionalProperties": { "type": ["string", "number"] }
     },
-    "parameter": {
+    "parameterFields": {
       "type": "object",
       "required": ["name", "type", "bind"],
       "properties": {
@@ -243,21 +250,27 @@
         "required": { "type": "boolean" },
         "secret": { "type": "boolean" },
         "advanced": { "type": "boolean" },
-        "group": { "type": "string" },
+        "group": { "type": "string" }
+      }
+    },
+    "secretFile": {
+      "type": "object",
+      "required": ["path"],
+      "properties": { "path": { "type": "string" } }
+    },
+    "parameter": {
+      "$ref": "#/$defs/parameterFields",
+      "properties": {
         "bind": {
           "type": "object",
           "properties": {
-            "env": { "type": "string" },
+            "env": { "type": "string", "minLength": 1 },
             "secretRef": {
               "type": "object",
               "required": ["name", "key"],
               "properties": { "name": { "type": "string" }, "key": { "type": "string" } }
             },
-            "secretFile": {
-              "type": "object",
-              "required": ["path"],
-              "properties": { "path": { "type": "string" } }
-            },
+            "secretFile": { "$ref": "#/$defs/secretFile" },
             "image": {
               "type": "object",
               "required": ["container"],
@@ -269,7 +282,37 @@
             { "required": ["secretRef"] },
             { "required": ["secretFile"] },
             { "required": ["image"] }
-          ]
+          ],
+          "not": { "anyOf": [{ "required": ["configKey"] }, { "required": ["secretStore"] }] }
+        }
+      }
+    },
+    "hostParameter": {
+      "$ref": "#/$defs/parameterFields",
+      "properties": {
+        "bind": {
+          "type": "object",
+          "properties": {
+            "env": { "type": "string", "minLength": 1 },
+            "configKey": {
+              "type": "object",
+              "required": ["key"],
+              "properties": { "key": { "type": "string", "minLength": 1 }, "file": { "type": "string" } }
+            },
+            "secretStore": {
+              "type": "object",
+              "required": ["name"],
+              "properties": { "name": { "type": "string", "minLength": 1 } }
+            },
+            "secretFile": { "$ref": "#/$defs/secretFile" }
+          },
+          "oneOf": [
+            { "required": ["env"] },
+            { "required": ["configKey"] },
+            { "required": ["secretStore"] },
+            { "required": ["secretFile"] }
+          ],
+          "not": { "anyOf": [{ "required": ["secretRef"] }, { "required": ["image"] }] }
         }
       }
     }

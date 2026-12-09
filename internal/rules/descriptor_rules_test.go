@@ -99,7 +99,7 @@ func TestDESC006Sizing(t *testing.T) {
 			c := d.Spec.Sizing.Containers
 			d.Spec.Sizing.Containers = append(c, c[0])
 		}, 1, "/spec/sizing/containers/1/name"},
-		{"host with containers", func(d *descriptor.Descriptor) { d.Spec.Sizing.Host = &descriptor.Host{CPU: ptr("1")} }, 1, "/spec/sizing/host"},
+		{"host with containers", func(d *descriptor.Descriptor) { d.Spec.Sizing.Host = &descriptor.Host{CPU: ptr("1")} }, 0, ""},
 		{"database without requirement", func(d *descriptor.Descriptor) {
 			d.Spec.Sizing.Host = nil
 			d.Spec.Requirements.Database = false
@@ -256,6 +256,70 @@ func TestDESC004SecretNeedsUsableReference(t *testing.T) {
 			}
 			if c.want > 0 && got[0].Path != "/spec/deployment/kubernetes/parameters/0" {
 				t.Errorf("path %q", got[0].Path)
+			}
+		})
+	}
+}
+
+func TestDESC004HostParameters(t *testing.T) {
+	for file, want := range map[string]string{
+		"host-secret-bound-to-config-key.yaml": "secretStore",
+		"host-secret-bound-to-env.yaml":        "secretStore",
+		"host-secret-with-default.yaml":        "must not have a default",
+	} {
+		t.Run(file, func(t *testing.T) {
+			raw, err := os.ReadFile("../../testdata/descriptors/invalid/" + file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, err := descriptor.Parse(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := check(t, ruleDesc004, &Context{Raw: raw, Descriptor: d})
+			if len(got) != 1 || got[0].Path != "/spec/deployment/external/parameters/2" || !strings.Contains(got[0].Message, want) {
+				t.Fatalf("got %v", got)
+			}
+		})
+	}
+	for _, name := range []string{"example-external-connector", "example-both-ways-connector"} {
+		if got := check(t, ruleDesc004, load(t, name)); len(got) != 0 {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+func TestDESC006AcceptsHostAndContainers(t *testing.T) {
+	if got := check(t, ruleDesc006, load(t, "example-both-ways-connector")); len(got) != 0 {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestDESC004NullDefaultCounts(t *testing.T) {
+	for name, src := range map[string][2]string{
+		"kubernetes": {"example-authority-connector", "/spec/deployment/kubernetes/parameters/0"},
+		"host":       {"example-external-connector", "/spec/deployment/external/parameters/2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := os.ReadFile("../../testdata/descriptors/valid/" + src[0] + ".yaml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(raw)
+			if name == "kubernetes" {
+				text = strings.Replace(text, "          default: \"\"\n", "          default: null\n", 1)
+				text = strings.Replace(text, "          secret: false\n", "          secret: true\n", 1)
+				text = strings.Replace(text, "bind: { env: JAVA_OPTS }", "bind: { secretRef: { name: s, key: k } }", 1)
+			} else {
+				text = strings.Replace(text, "          secret: true\n          bind: { secretStore", "          secret: true\n          default: null\n          bind: { secretStore", 1)
+			}
+			d, err := descriptor.Parse([]byte(text))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := check(t, ruleDesc004, &Context{Raw: []byte(text), Descriptor: d})
+			if len(got) != 1 || got[0].Path != src[1] || !strings.Contains(got[0].Message, "must not have a default") {
+				t.Fatalf("got %v", got)
 			}
 		})
 	}

@@ -1,6 +1,8 @@
 // Package descriptor reads and validates connector.yaml.
 package descriptor
 
+import "go.yaml.in/yaml/v3"
+
 // FileName is the name of the descriptor at the root of a connector repository.
 const FileName = "connector.yaml"
 
@@ -176,13 +178,35 @@ type Parameter struct {
 	Advanced    bool   `yaml:"advanced"`
 	Group       string `yaml:"group"`
 	Bind        Bind   `yaml:"bind"`
+	// HasDefault reports whether the decoded parameter has a default key,
+	// even one whose value is null.
+	HasDefault bool `yaml:"-"`
 }
 
+// UnmarshalYAML decodes a parameter and records whether it has a default key.
+func (p *Parameter) UnmarshalYAML(node *yaml.Node) error {
+	type plain Parameter
+	if err := node.Decode((*plain)(p)); err != nil {
+		return err
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == "default" {
+			p.HasDefault = true
+		}
+	}
+	return nil
+}
+
+// Bind is where a parameter's value goes. Kubernetes parameters use Env,
+// SecretRef, SecretFile and Image; host parameters use Env, ConfigKey,
+// SecretStore and SecretFile. The schema decides which are allowed where.
 type Bind struct {
-	Env        string      `yaml:"env"`
-	SecretRef  *SecretRef  `yaml:"secretRef"`
-	SecretFile *SecretFile `yaml:"secretFile"`
-	Image      *ImageBind  `yaml:"image"`
+	Env         string       `yaml:"env"`
+	SecretRef   *SecretRef   `yaml:"secretRef"`
+	SecretFile  *SecretFile  `yaml:"secretFile"`
+	Image       *ImageBind   `yaml:"image"`
+	ConfigKey   *ConfigKey   `yaml:"configKey"`
+	SecretStore *SecretStore `yaml:"secretStore"`
 }
 
 type SecretRef struct {
@@ -198,14 +222,32 @@ type ImageBind struct {
 	Container string `yaml:"container"`
 }
 
+// ConfigKey is a key in the connector's configuration file on the host.
+type ConfigKey struct {
+	Key  string `yaml:"key"`
+	File string `yaml:"file"`
+}
+
+// SecretStore is an entry in the host operating system's secret store.
+type SecretStore struct {
+	Name string `yaml:"name"`
+}
+
 type External struct {
-	Description string     `yaml:"description"`
-	Artifacts   []Artifact `yaml:"artifacts"`
-	Docs        string     `yaml:"docs"`
+	Description  string      `yaml:"description"`
+	Port         int         `yaml:"port"`
+	Parameters   []Parameter `yaml:"parameters"`
+	Requirements []string    `yaml:"requirements"`
+	Artifacts    []Artifact  `yaml:"artifacts"`
+	Docs         string      `yaml:"docs"`
 }
 
 type Artifact struct {
-	Name string `yaml:"name"`
-	Type string `yaml:"type"`
-	OS   string `yaml:"os"`
+	Name   string `yaml:"name"`
+	Type   string `yaml:"type"`
+	OS     string `yaml:"os"`
+	URL    string `yaml:"url"`
+	Arch   string `yaml:"arch"`
+	SHA256 string `yaml:"sha256"`
+	Signed bool   `yaml:"signed"`
 }
