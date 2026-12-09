@@ -207,8 +207,8 @@ func hasKey(node *yaml.Node, key string) bool {
 		}
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(node.Content); i += 2 {
-			k := node.Content[i].Value
-			if k == key || (k == "<<" && hasKey(node.Content[i+1], key)) {
+			k := node.Content[i]
+			if k.Value == key || (k.ShortTag() == "!!merge" && hasKey(node.Content[i+1], key)) {
 				return true
 			}
 		}

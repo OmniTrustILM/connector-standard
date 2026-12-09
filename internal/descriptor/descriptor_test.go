@@ -277,3 +277,13 @@ func TestParameterDefaultThroughAMergeKeyCounts(t *testing.T) {
 		})
 	}
 }
+
+func TestParameterQuotedMergeKeyIsAPlainField(t *testing.T) {
+	var p Parameter
+	if err := yaml.Unmarshal([]byte("name: p\ntype: string\n\"<<\": { default: x }\nbind: { env: P }\n"), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.HasDefault {
+		t.Fatal("a quoted \"<<\" key was followed as a merge")
+	}
+}
