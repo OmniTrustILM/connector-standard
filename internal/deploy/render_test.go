@@ -228,3 +228,19 @@ func TestRenderChartRelativeRootWithAbsoluteSymlinkInside(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRenderChartUsesAShortReleaseNameForLongChartNames(t *testing.T) {
+	for name, release := range map[string]string{
+		strings.Repeat("a", 53): strings.Repeat("a", 53),
+		strings.Repeat("a", 54): shortReleaseName,
+	} {
+		log := useFakeHelm(t)
+		repo := writeChart(t, "apiVersion: v2\nname: "+name+"\nversion: 0.1.0\n")
+		if _, err := RenderChart(context.Background(), repo, "."); err != nil {
+			t.Fatal(err)
+		}
+		if got := calls(t, log); len(got) != 1 || !strings.HasPrefix(got[0], "template "+release+" ") {
+			t.Errorf("%d characters: calls %v", len(name), got)
+		}
+	}
+}

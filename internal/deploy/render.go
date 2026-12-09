@@ -18,6 +18,13 @@ import (
 // ErrHelmNotFound means the helm executable is not on PATH.
 var ErrHelmNotFound = errors.New("helm is not installed or not on PATH")
 
+// maxReleaseName is Helm's limit on release names, and shortReleaseName the
+// release name used for a chart whose name is longer.
+const (
+	maxReleaseName   = 53
+	shortReleaseName = "connector"
+)
+
 // SkippedDirs are not part of the connector repository's own tree.
 var SkippedDirs = map[string]bool{".git": true, "node_modules": true, "vendor": true}
 
@@ -30,7 +37,8 @@ type chartFile struct {
 }
 
 // RenderChart renders the chart at chartPath, relative to repoDir, with its
-// default values. It works on a staged copy of the repository, so the repository
+// default values, using the chart name as the release name when Helm allows it.
+// It works on a staged copy of the repository, so the repository
 // is never written to and local dependencies inside it resolve: when Chart.yaml
 // declares dependencies they are built in the copy first. A symlink that
 // resolves outside the repository, or a file:// dependency outside it, is refused.
@@ -76,7 +84,11 @@ func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error)
 			return nil, err
 		}
 	}
-	return runHelm(ctx, helm, "template", chart.Name, chartDir)
+	release := chart.Name
+	if len(release) > maxReleaseName {
+		release = shortReleaseName
+	}
+	return runHelm(ctx, helm, "template", release, chartDir)
 }
 
 // RealPath returns dir as an absolute path with every symlink resolved, so

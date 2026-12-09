@@ -197,6 +197,15 @@ func TestDottedIDIsRejectedWithReason(t *testing.T) {
 	}
 }
 
+func TestIDStartingWithDigitIsRejectedWithReason(t *testing.T) {
+	for _, id := range []string{"123", "1-connector"} {
+		_, err := Write(t.TempDir(), Params{ID: id})
+		if err == nil || !strings.Contains(err.Error(), "start with a lower-case letter") || !strings.Contains(err.Error(), "Service") {
+			t.Errorf("%s: error %v", id, err)
+		}
+	}
+}
+
 func TestLongestIDIsAccepted(t *testing.T) {
 	if _, err := Write(t.TempDir(), Params{ID: strings.Repeat("a", maxIDLength)}); err != nil {
 		t.Fatal(err)
@@ -220,7 +229,7 @@ func TestOverviewHasNoTitle(t *testing.T) {
 }
 
 func TestDescriptorQuotesIDsThatLookLikeOtherTypes(t *testing.T) {
-	for _, id := range []string{"123", "null", "true"} {
+	for _, id := range []string{"null", "true"} {
 		dir := t.TempDir()
 		if _, err := Write(dir, Params{ID: id}); err != nil {
 			t.Fatal(err)

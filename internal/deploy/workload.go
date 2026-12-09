@@ -25,6 +25,7 @@ type Container struct {
 	Requests        map[string]string
 	Limits          map[string]string
 	Init            bool // listed under initContainers
+	Workload        int  // index of the rendered workload the container belongs to
 }
 
 type resources struct {
@@ -56,7 +57,8 @@ type document struct {
 
 // FromRendered returns the containers of every Deployment and StatefulSet in
 // the output of helm template, workload by workload: the main containers, then
-// the init containers, which include native sidecars.
+// the init containers, which include native sidecars. Each container carries
+// the index of its workload.
 func FromRendered(manifests []byte) ([]Container, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(manifests))
 	var containers []Container
@@ -71,13 +73,13 @@ func FromRendered(manifests []byte) ([]Container, error) {
 		if doc.Kind != "Deployment" && doc.Kind != "StatefulSet" {
 			continue
 		}
-		workloads++
 		for _, c := range doc.Spec.Template.Spec.Containers {
-			containers = append(containers, toContainer(c, false))
+			containers = append(containers, toContainer(c, false, workloads))
 		}
 		for _, c := range doc.Spec.Template.Spec.InitContainers {
-			containers = append(containers, toContainer(c, true))
+			containers = append(containers, toContainer(c, true, workloads))
 		}
+		workloads++
 	}
 	if workloads == 0 {
 		return nil, errors.New("the rendered chart has no Deployment or StatefulSet")
@@ -85,8 +87,9 @@ func FromRendered(manifests []byte) ([]Container, error) {
 	return containers, nil
 }
 
-func toContainer(c podContainer, init bool) Container {
+func toContainer(c podContainer, init bool, workload int) Container {
 	container := Container{
+		Workload:        workload,
 		Name:            c.Name,
 		ImageRepository: imageRepository(c.Image),
 		Requests:        c.Resources.Requests,

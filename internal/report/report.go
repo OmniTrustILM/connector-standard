@@ -41,7 +41,9 @@ func Write(w io.Writer, format, rulesVersion string, findings []rules.Finding) e
 	switch format {
 	case "text":
 		for _, f := range findings {
-			fmt.Fprintf(w, "%s %s%s: %s\n", f.Severity, f.Rule, pathSuffix(f.Path), f.Message)
+			if _, err := fmt.Fprintf(w, "%s %s%s: %s\n", f.Severity, f.Rule, pathSuffix(f.Path), f.Message); err != nil {
+				return err
+			}
 		}
 		_, err := fmt.Fprintf(w, "%d %s, %d %s (rules %s)\n", errs, plural(errs, "error"), warns, plural(warns, "warning"), rulesVersion)
 		return err
@@ -60,7 +62,9 @@ func WriteRules(w io.Writer, format string, all []rules.Rule) error {
 	switch format {
 	case "text":
 		for _, r := range all {
-			fmt.Fprintf(w, "%s\t%s\t%s\n", r.ID, r.Since, r.Summary)
+			if _, err := fmt.Fprintf(w, "%s\t%s\t%s\n", r.ID, r.Since, r.Summary); err != nil {
+				return err
+			}
 		}
 		return nil
 	case "json":

@@ -233,3 +233,48 @@ func TestWriteReplacesMultilineFlowWithQuotedBrackets(t *testing.T) {
 		t.Fatalf("got:\n%s", b)
 	}
 }
+
+func TestWriteRefusesFlowStyleSpec(t *testing.T) {
+	for _, src := range []string{
+		"spec:\n  {capabilities: {}, compatibility: {platform: x}}\n",
+		"spec: {capabilities: {}, compatibility: {platform: x}}\n",
+		"{spec: {capabilities: {}, compatibility: {platform: x}}}\n",
+	} {
+		path := writeSource(t, src)
+		err := WriteCapabilities(path, written)
+		if err == nil || !strings.Contains(err.Error(), "block style") {
+			t.Errorf("%q: got %v", src, err)
+		}
+		if b, _ := os.ReadFile(path); string(b) != src {
+			t.Errorf("%q: file changed to %q", src, b)
+		}
+	}
+}
+
+func TestVerifiedRefusesLostSiblings(t *testing.T) {
+	src := []byte("spec:\n  capabilities: {}\n  other: 1\n")
+	if _, err := verified(src, []string{"spec:", "  capabilities: {}", ""}, descriptor.Capabilities{}); err == nil || !strings.Contains(err.Error(), "outside spec.capabilities") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := verified(src, []string{"spec:", "  capabilities: {}", "  other: 1", ""}, descriptor.Capabilities{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWriteKeepsFieldsAfterApostropheInPlainScalar(t *testing.T) {
+	path := writeSource(t, "spec:\n  capabilities: {\n    v1: {functionGroups: [{code: a, kinds: [CA's, \"b\"]}]}\n  }\n  other: 1\n")
+	if err := WriteCapabilities(path, written); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if !strings.HasSuffix(string(b), "\n  other: 1\n") || strings.Contains(string(b), "CA's") {
+		t.Fatalf("got:\n%s", b)
+	}
+}
+
+func TestFlowEndWithoutClosingBracket(t *testing.T) {
+	value := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle, Line: 1, Column: 15}
+	if _, ok := flowEnd([]string{"  capabilities: {a: 1", "  other: 1"}, value); ok {
+		t.Fatal("found an end that is not there")
+	}
+}

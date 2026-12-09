@@ -92,6 +92,9 @@ func validate(p *Params) error {
 		return fmt.Errorf("id %q must be a DNS-1123 label (lower-case letters, digits and '-', starting and ending with a letter or digit) because it names the chart, the container and other Kubernetes objects, "+
 			"and at most %d characters because Helm limits release names to that length", p.ID, maxIDLength)
 	}
+	if p.ID[0] < 'a' || p.ID[0] > 'z' {
+		return fmt.Errorf("id %q must start with a lower-case letter because it names the chart's Service, and Kubernetes Service names must start with a letter", p.ID)
+	}
 	if p.Name == "" {
 		p.Name = p.ID
 	}

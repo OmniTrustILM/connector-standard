@@ -44,6 +44,9 @@ func spliceCapabilities(src []byte, c descriptor.Capabilities) ([]byte, error) {
 	if spec == nil || len(spec.Content) < 2 {
 		return nil, errors.New("no spec block with keys")
 	}
+	if root.Content[0].Style&yaml.FlowStyle != 0 || spec.Style&yaml.FlowStyle != 0 {
+		return nil, errors.New("spec and the document around it must be in block style to write capabilities; convert the flow-style mapping to block style")
+	}
 	body, err := encodeCapabilities(c)
 	if err != nil {
 		return nil, err
@@ -54,7 +57,7 @@ func spliceCapabilities(src []byte, c descriptor.Capabilities) ([]byte, error) {
 		first := spec.Content[0]
 		at := first.Line - 1 - commentLines(first)
 		block := capabilitiesBlock(first.Column-1, "", body)
-		return verified(splice(lines, at, at, block), c)
+		return verified(src, splice(lines, at, at, block), c)
 	}
 	indent := key.Column - 1
 	keyLine := key.Line - 1
@@ -62,17 +65,22 @@ func spliceCapabilities(src []byte, c descriptor.Capabilities) ([]byte, error) {
 	if body != nil && valueOnNextLines(key, value) {
 		header = lines[keyLine]
 	}
-	end := max(blockEnd(lines, keyLine+1, indent), flowEnd(lines, value))
+	valueEnd, ok := flowEnd(lines, value)
+	if !ok {
+		return nil, errors.New("cannot find where the flow-style capabilities end; convert them to block style")
+	}
+	end := max(blockEnd(lines, keyLine+1, indent), valueEnd)
 	block := capabilitiesBlock(indent, header, body)
 	if header == "" && body != nil {
 		block[0] = appendComment(block[0], key, value)
 	}
-	return verified(splice(lines, keyLine, end, block), c)
+	return verified(src, splice(lines, keyLine, end, block), c)
 }
 
 // verified joins the lines and checks that the result still holds exactly the
-// capabilities that were meant to be written.
-func verified(lines []string, c descriptor.Capabilities) ([]byte, error) {
+// capabilities that were meant to be written, and that everything outside
+// spec.capabilities is as it was in src.
+func verified(src []byte, lines []string, c descriptor.Capabilities) ([]byte, error) {
 	out := []byte(strings.Join(lines, "\n"))
 	var doc struct {
 		Spec struct {
@@ -85,7 +93,30 @@ func verified(lines []string, c descriptor.Capabilities) ([]byte, error) {
 	if !reflect.DeepEqual(Normalize(doc.Spec.Capabilities), Normalize(c)) {
 		return nil, errors.New("result does not hold the written capabilities")
 	}
+	before, err := withoutCapabilities(src)
+	if err != nil {
+		return nil, err
+	}
+	after, err := withoutCapabilities(out)
+	if err != nil {
+		return nil, err
+	}
+	if !reflect.DeepEqual(before, after) {
+		return nil, errors.New("result changes fields outside spec.capabilities")
+	}
 	return out, nil
+}
+
+// withoutCapabilities returns the document in src without spec.capabilities.
+func withoutCapabilities(src []byte) (map[string]any, error) {
+	var doc map[string]any
+	if err := yaml.Unmarshal(src, &doc); err != nil {
+		return nil, err
+	}
+	if spec, ok := doc["spec"].(map[string]any); ok {
+		delete(spec, "capabilities")
+	}
+	return doc, nil
 }
 
 // valueOnNextLines reports whether the value of the key is a block that starts
@@ -161,10 +192,11 @@ func blockEnd(lines []string, from, keyIndent int) int {
 
 // flowEnd returns the index after the line that closes a flow mapping or
 // sequence value, which may sit at the key's indentation, or 0 for any other
-// value. Brackets inside quoted scalars and comments are not counted.
-func flowEnd(lines []string, value *yaml.Node) int {
+// value. Brackets inside quoted scalars and comments are not counted. It
+// reports false when the closing bracket is not found.
+func flowEnd(lines []string, value *yaml.Node) (int, bool) {
 	if value.Style&yaml.FlowStyle == 0 || (value.Kind != yaml.MappingNode && value.Kind != yaml.SequenceNode) {
-		return 0
+		return 0, true
 	}
 	var s flowScanner
 	for i := value.Line - 1; i < len(lines); i++ {
@@ -173,27 +205,34 @@ func flowEnd(lines []string, value *yaml.Node) int {
 			from = value.Column - 1
 		}
 		if s.closes(lines[i], from) {
-			return i + 1
+			return i + 1, true
 		}
 	}
-	return len(lines)
+	return 0, false
 }
 
-// flowScanner tracks the bracket depth and open quote of a flow value across lines.
+// flowScanner tracks the bracket depth and open quote of a flow value across
+// lines, and the last byte outside quotes and spaces.
 type flowScanner struct {
 	depth int
 	quote byte
+	prev  byte
 }
 
 // closes scans line from the byte at from and reports whether it closes the
-// outermost bracket.
+// outermost bracket. A quote opens a quoted scalar only where a scalar starts;
+// inside a plain scalar it is an ordinary character.
 func (s *flowScanner) closes(line string, from int) bool {
 	for j := from; j < len(line); j++ {
 		c := line[j]
-		switch {
-		case s.quote != 0:
+		if s.quote != 0 {
 			j = s.skipQuoted(line, j)
-		case c == '"' || c == '\'':
+			continue
+		}
+		switch {
+		case c == ' ' || c == '\t':
+			continue
+		case (c == '"' || c == '\'') && strings.IndexByte("[{,:", s.prev) >= 0:
 			s.quote = c
 		case c == '#' && j > 0 && (line[j-1] == ' ' || line[j-1] == '\t'):
 			return false
@@ -205,6 +244,7 @@ func (s *flowScanner) closes(line string, from int) bool {
 				return true
 			}
 		}
+		s.prev = c
 	}
 	return false
 }
@@ -212,12 +252,14 @@ func (s *flowScanner) closes(line string, from int) bool {
 // skipQuoted handles the byte at j inside a quoted scalar and returns the index
 // of the last byte it consumed.
 func (s *flowScanner) skipQuoted(line string, j int) int {
-	switch line[j] {
-	case '\\':
-		if s.quote == '"' {
-			return j + 1
-		}
-	case s.quote:
+	c := line[j]
+	doubled := j+1 < len(line) && line[j+1] == '\''
+	switch {
+	case c == '\\' && s.quote == '"':
+		return j + 1
+	case c == '\'' && s.quote == '\'' && doubled:
+		return j + 1
+	case c == s.quote:
 		s.quote = 0
 	}
 	return j

@@ -140,7 +140,8 @@ func operatorContainers(ctx *Context, k *descriptor.Kubernetes) ([]deploy.Contai
 // Unreadable manifests and renders are reported by DEPLOY-002 and DEPLOY-003, and
 // unparseable sizing quantities by DESC-006, so they are not reported here. The
 // sizing container named "connector" or like the connector id stands for the
-// connector container; other sizing containers match by name.
+// connector container; other sizing containers match by name within the
+// connector container's pod.
 func checkDeployResources(ctx *Context) []Finding {
 	k := kubernetesDeployment(ctx)
 	if k == nil || ctx.Descriptor.Spec.Sizing == nil {
@@ -150,8 +151,8 @@ func checkDeployResources(ctx *Context) []Finding {
 	var chartConnector deploy.Container
 	if ctx.Rendered != nil {
 		if c, err := deploy.FromRendered(ctx.Rendered); err == nil {
-			chart = c
 			chartConnector, _ = chartConnectorContainer(c, ctx.Descriptor)
+			chart = connectorPod(c, chartConnector)
 		}
 	}
 	var manifest []deploy.Container
@@ -170,6 +171,15 @@ func checkDeployResources(ctx *Context) []Finding {
 		}
 	}
 	return findings
+}
+
+// connectorPod returns the containers of the connector container's workload, or
+// none when no connector container was picked.
+func connectorPod(containers []deploy.Container, connector deploy.Container) []deploy.Container {
+	if connector.Name == "" {
+		return nil
+	}
+	return slices.DeleteFunc(containers, func(c deploy.Container) bool { return c.Workload != connector.Workload })
 }
 
 func matchChartContainer(chart []deploy.Container, connector deploy.Container, name string, isConnector bool) (deploy.Container, bool) {

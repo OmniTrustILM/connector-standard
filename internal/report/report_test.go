@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -90,5 +91,28 @@ func TestWriteRules(t *testing.T) {
 	}
 	if err := WriteRules(&text, "xml", all); err == nil {
 		t.Fatal("expected an error")
+	}
+}
+
+// failFirstWriter fails its first write and accepts the rest.
+type failFirstWriter struct{ writes int }
+
+var errWrite = errors.New("write failed")
+
+func (w *failFirstWriter) Write(p []byte) (int, error) {
+	w.writes++
+	if w.writes == 1 {
+		return 0, errWrite
+	}
+	return len(p), nil
+}
+
+func TestWriteTextReturnsTheFirstWriteError(t *testing.T) {
+	if err := Write(&failFirstWriter{}, "text", "1.0.0", sample); !errors.Is(err, errWrite) {
+		t.Errorf("Write: got %v", err)
+	}
+	all := []rules.Rule{{ID: "X-001"}, {ID: "X-002"}}
+	if err := WriteRules(&failFirstWriter{}, "text", all); !errors.Is(err, errWrite) {
+		t.Errorf("WriteRules: got %v", err)
 	}
 }

@@ -378,3 +378,37 @@ func TestDEPLOY001ChartYAMLSymlinkOutsideTheRepository(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestDEPLOY004MatchesSidecarsInTheConnectorPodOnly(t *testing.T) {
+	sizing := sizingMatching + `
+      - name: metrics
+        requests: { cpu: 100m }`
+	ctx := deployContext(t, "example-v2-connector", exampleV2Image, 8080, sizing)
+	ctx.Rendered = []byte(`kind: Deployment
+spec:
+  template:
+    spec:
+      containers:
+        - name: cache
+          image: redis:7
+        - name: metrics
+          image: example.com/metrics:1
+          resources: { requests: { cpu: 50m } }
+---
+kind: StatefulSet
+spec:
+  template:
+    spec:
+      containers:
+        - name: example-v2-connector
+          image: ` + exampleV2Image + `:1.0.0
+          ports: [{ containerPort: 8080 }]
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 256Mi } }
+        - name: metrics
+          image: example.com/metrics:1
+          resources: { requests: { cpu: 100m } }
+`)
+	if got := check(t, "DEPLOY-004", ctx); len(got) != 0 {
+		t.Errorf("got %v", got)
+	}
+}

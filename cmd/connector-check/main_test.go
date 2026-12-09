@@ -455,7 +455,7 @@ func TestInitUsageErrors(t *testing.T) {
 }
 
 func TestInitIDsThatLookLikeOtherTypesPassCheck(t *testing.T) {
-	for _, id := range []string{"123", "null"} {
+	for _, id := range []string{"null", "true"} {
 		dir := initRepo(t, id)
 		if code, out, errOut := runCmd(t, "check", "--no-render", dir); code != 0 {
 			t.Errorf("%s: exit %d\nstdout: %s\nstderr: %s", id, code, out, errOut)
