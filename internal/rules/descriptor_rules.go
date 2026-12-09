@@ -12,14 +12,20 @@ import (
 	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
 )
 
+const (
+	ruleDesc004          = "DESC-004"
+	ruleDesc006          = "DESC-006"
+	highAvailabilityPath = "/spec/sizing/replicas/highAvailability"
+)
+
 func descriptorRules() []Rule {
 	return []Rule{
 		{ID: schemaRuleID, Since: "1.0.0", Summary: "the descriptor validates against the connector schema", Check: checkSchema},
 		{ID: "DESC-002", Since: "1.0.0", Summary: "compatibility ranges parse", Check: checkRanges},
 		{ID: "DESC-003", Since: "1.0.0", Summary: "a deprecated or retired connector names its successor", Check: checkSuccessor},
-		{ID: "DESC-004", Since: "1.0.0", Summary: "a secret parameter binds to a Secret reference and has no default", Check: checkSecretBinding},
+		{ID: ruleDesc004, Since: "1.0.0", Summary: "a secret parameter binds to a Secret reference and has no default", Check: checkSecretBinding},
 		{ID: "DESC-005", Since: "1.0.0", Summary: "the icon is a small, safe, square SVG or PNG inside the repository", Check: checkIcon},
-		{ID: "DESC-006", Since: "1.0.0", Summary: "sizing is consistent and readable by the calculator", Check: checkSizing},
+		{ID: ruleDesc006, Since: "1.0.0", Summary: "sizing is consistent and readable by the calculator", Check: checkSizing},
 	}
 }
 
@@ -101,11 +107,11 @@ func checkSecretBinding(ctx *Context) []Finding {
 		}
 		path := fmt.Sprintf("/spec/deployment/kubernetes/parameters/%d", i)
 		if !bindsToSecret(p.Bind) {
-			findings = append(findings, errorAt("DESC-004", path,
+			findings = append(findings, errorAt(ruleDesc004, path,
 				"secret parameter %s must bind to secretRef with a name and a key, or to secretFile with a path", p.Name))
 		}
 		if p.Default != nil {
-			findings = append(findings, errorAt("DESC-004", path, "secret parameter %s must not have a default", p.Name))
+			findings = append(findings, errorAt(ruleDesc004, path, "secret parameter %s must not have a default", p.Name))
 		}
 	}
 	return findings
@@ -127,52 +133,61 @@ func checkSizing(ctx *Context) []Finding {
 	}
 	spec := ctx.Descriptor.Spec
 	s := spec.Sizing
-	var findings []Finding
-	add := func(path, format string, args ...any) {
-		findings = append(findings, errorAt("DESC-006", path, format, args...))
-	}
-
-	replicas := s.Replicas
-	single := spec.Operations.MultipleReplicas != nil && !*spec.Operations.MultipleReplicas
-	if ha := replicas.HighAvailability; ha != nil {
-		switch {
-		case *ha < 2:
-			add("/spec/sizing/replicas/highAvailability", "highAvailability must be null or at least 2")
-		case *ha < replicas.Minimum:
-			add("/spec/sizing/replicas/highAvailability", "highAvailability must be at least minimum (%d)", replicas.Minimum)
-		case single:
-			add("/spec/sizing/replicas/highAvailability", "highAvailability must be null when multipleReplicas is false")
-		}
-	}
-	if single && replicas.Minimum > 1 {
-		add("/spec/sizing/replicas/minimum", "minimum must be at most 1 when multipleReplicas is false")
-	}
-
+	findings := replicaFindings(spec)
 	if s.Host != nil && len(s.Containers) > 0 {
-		add("/spec/sizing/host", "host and containers exclude each other")
+		findings = append(findings, errorAt(ruleDesc006, "/spec/sizing/host", "host and containers exclude each other"))
 	}
 	if s.Database != nil && !spec.Requirements.Database {
-		add("/spec/sizing/database", "database sizing needs requirements.database: true")
+		findings = append(findings, errorAt(ruleDesc006, "/spec/sizing/database", "database sizing needs requirements.database: true"))
 	}
-
-	names := map[string]bool{}
-	for i, c := range s.Containers {
-		base := fmt.Sprintf("/spec/sizing/containers/%d", i)
-		name := c.Name
-		if isConnectorSizing(name, ctx.Descriptor) {
-			name = deploy.ConnectorContainerName
-		}
-		if names[name] {
-			add(base+"/name", "container name %q is used twice (%q and the connector id both name the connector container)", c.Name, deploy.ConnectorContainerName)
-		}
-		names[name] = true
-		findings = append(findings, quantityFindings(base+"/requests", c.Requests)...)
-		findings = append(findings, quantityFindings(base+"/limits", c.Limits)...)
-	}
+	findings = append(findings, containerFindings(ctx.Descriptor)...)
 	findings = append(findings, quantityFindings("/spec/sizing/host", hostQuantities(s.Host))...)
 	findings = append(findings, quantityFindings("/spec/sizing/storage", storageQuantities(s.Storage))...)
 	if s.Database != nil {
 		findings = append(findings, quantityFindings("/spec/sizing/database", present(map[string]*string{"initial": s.Database.Initial}))...)
+	}
+	return findings
+}
+
+// replicaFindings checks the replica counts against each other and against
+// operations.multipleReplicas.
+func replicaFindings(spec descriptor.Spec) []Finding {
+	var findings []Finding
+	replicas := spec.Sizing.Replicas
+	single := spec.Operations.MultipleReplicas != nil && !*spec.Operations.MultipleReplicas
+	if ha := replicas.HighAvailability; ha != nil {
+		switch {
+		case *ha < 2:
+			findings = append(findings, errorAt(ruleDesc006, highAvailabilityPath, "highAvailability must be null or at least 2"))
+		case *ha < replicas.Minimum:
+			findings = append(findings, errorAt(ruleDesc006, highAvailabilityPath, "highAvailability must be at least minimum (%d)", replicas.Minimum))
+		case single:
+			findings = append(findings, errorAt(ruleDesc006, highAvailabilityPath, "highAvailability must be null when multipleReplicas is false"))
+		}
+	}
+	if single && replicas.Minimum > 1 {
+		findings = append(findings, errorAt(ruleDesc006, "/spec/sizing/replicas/minimum", "minimum must be at most 1 when multipleReplicas is false"))
+	}
+	return findings
+}
+
+// containerFindings checks that the sizing containers have distinct names,
+// counting both connector aliases as one, and readable quantities.
+func containerFindings(d *descriptor.Descriptor) []Finding {
+	var findings []Finding
+	names := map[string]bool{}
+	for i, c := range d.Spec.Sizing.Containers {
+		base := fmt.Sprintf("/spec/sizing/containers/%d", i)
+		name := c.Name
+		if isConnectorSizing(name, d) {
+			name = deploy.ConnectorContainerName
+		}
+		if names[name] {
+			findings = append(findings, errorAt(ruleDesc006, base+"/name", "container name %q is used twice (%q and the connector id both name the connector container)", c.Name, deploy.ConnectorContainerName))
+		}
+		names[name] = true
+		findings = append(findings, quantityFindings(base+"/requests", c.Requests)...)
+		findings = append(findings, quantityFindings(base+"/limits", c.Limits)...)
 	}
 	return findings
 }
@@ -211,9 +226,9 @@ func quantityFindings(base string, quantities map[string]string) []Finding {
 		q, err := resource.ParseQuantity(value)
 		switch {
 		case err != nil:
-			findings = append(findings, errorAt("DESC-006", base+descriptor.Pointer(name), "%q is not a Kubernetes quantity", value))
+			findings = append(findings, errorAt(ruleDesc006, base+descriptor.Pointer(name), "%q is not a Kubernetes quantity", value))
 		case q.Sign() < 0:
-			findings = append(findings, errorAt("DESC-006", base+descriptor.Pointer(name), "%q must not be negative", value))
+			findings = append(findings, errorAt(ruleDesc006, base+descriptor.Pointer(name), "%q must not be negative", value))
 		}
 	}
 	return findings

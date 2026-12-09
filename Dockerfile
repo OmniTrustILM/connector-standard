@@ -20,7 +20,10 @@ WORKDIR /src
 RUN git -c advice.detachedHead=false clone --quiet --depth 1 --branch "${HELM_VERSION}" https://github.com/helm/helm.git . \
     && test "$(git rev-parse HEAD)" = "${HELM_COMMIT}"
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
-    -ldflags "-s -w -X helm.sh/helm/v4/internal/version.version=${HELM_VERSION} -X helm.sh/helm/v4/internal/version.gitCommit=${HELM_COMMIT} -X helm.sh/helm/v4/internal/version.gitTreeState=clean" \
+    -ldflags "-s -w \
+      -X helm.sh/helm/v4/internal/version.version=${HELM_VERSION} \
+      -X helm.sh/helm/v4/internal/version.gitCommit=${HELM_COMMIT} \
+      -X helm.sh/helm/v4/internal/version.gitTreeState=clean" \
     -o /helm ./cmd/helm
 
 FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5

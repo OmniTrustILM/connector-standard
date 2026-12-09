@@ -227,16 +227,16 @@ func reachableDirs(dir string) ([]string, error) {
 	seen := map[string]bool{}
 	var visit func(string) error
 	visit = func(d string) error {
-		real, err := filepath.EvalSymlinks(d)
+		resolved, err := filepath.EvalSymlinks(d)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		if err != nil || seen[real] {
+		if err != nil || seen[resolved] {
 			return err
 		}
-		seen[real] = true
-		dirs = append(dirs, real)
-		return filepath.WalkDir(real, func(path string, e fs.DirEntry, err error) error {
+		seen[resolved] = true
+		dirs = append(dirs, resolved)
+		return filepath.WalkDir(resolved, func(path string, e fs.DirEntry, err error) error {
 			if err != nil || e.Type()&fs.ModeSymlink == 0 {
 				return err
 			}

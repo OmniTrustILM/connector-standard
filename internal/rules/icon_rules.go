@@ -21,6 +21,9 @@ const (
 	maxPNGSide   = 2048
 )
 
+// iconErrorFormat reports an error reading or checking the icon file.
+const iconErrorFormat = "icon: %v"
+
 // cssSpace is the whitespace CSS allows around arguments.
 const cssSpace = " \t\r\n\f"
 
@@ -40,11 +43,11 @@ func checkIcon(ctx *Context) []Finding {
 	}
 	resolved, err := resolveInside(ctx.Dir, icon)
 	if err != nil {
-		return fail("icon: %v", err)
+		return fail(iconErrorFormat, err)
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {
-		return fail("icon: %v", err)
+		return fail(iconErrorFormat, err)
 	}
 	if !info.Mode().IsRegular() {
 		return fail("icon %q must be a regular file", icon)
@@ -54,7 +57,7 @@ func checkIcon(ctx *Context) []Finding {
 	}
 	data, err := os.ReadFile(resolved)
 	if err != nil {
-		return fail("icon: %v", err)
+		return fail(iconErrorFormat, err)
 	}
 
 	if ext == ".png" {
@@ -63,7 +66,7 @@ func checkIcon(ctx *Context) []Finding {
 		err = checkSVG(data)
 	}
 	if err != nil {
-		return fail("icon: %v", err)
+		return fail(iconErrorFormat, err)
 	}
 	return nil
 }
@@ -89,8 +92,7 @@ func checkPNG(data []byte) error {
 
 func checkSVG(data []byte) error {
 	dec := xml.NewDecoder(bytes.NewReader(data))
-	var root *xml.StartElement
-	var style styleText
+	var scan svgScan
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
@@ -99,40 +101,48 @@ func checkSVG(data []byte) error {
 		if err != nil {
 			return fmt.Errorf("not a valid SVG: %w", err)
 		}
-		switch t := tok.(type) {
-		case xml.Directive:
-			if err := checkSVGDirective(t); err != nil {
-				return err
-			}
-		case xml.ProcInst:
-			if t.Target == "xml-stylesheet" {
-				return fmt.Errorf("must not reference a stylesheet with xml-stylesheet")
-			}
-		case xml.CharData:
-			if style.open {
-				style.text.Write(t)
-			}
-		case xml.EndElement:
-			if err := style.end(); err != nil {
-				return err
-			}
-		case xml.StartElement:
-			style.start(t)
-			if root == nil {
-				if t.Name.Local != "svg" {
-					return fmt.Errorf("the root element must be svg")
-				}
-				root = &t
-			}
-			if err := checkSVGElement(t); err != nil {
-				return err
-			}
+		if err := scan.token(tok); err != nil {
+			return err
 		}
 	}
-	if root == nil {
+	if scan.root == nil {
 		return fmt.Errorf("not a valid SVG: no root element")
 	}
-	return checkSVGSquare(*root)
+	return checkSVGSquare(*scan.root)
+}
+
+// svgScan checks the tokens of an SVG one by one and keeps its root element
+// and the text of the style element being read.
+type svgScan struct {
+	root  *xml.StartElement
+	style styleText
+}
+
+func (s *svgScan) token(tok xml.Token) error {
+	switch t := tok.(type) {
+	case xml.Directive:
+		return checkSVGDirective(t)
+	case xml.ProcInst:
+		if t.Target == "xml-stylesheet" {
+			return fmt.Errorf("must not reference a stylesheet with xml-stylesheet")
+		}
+	case xml.CharData:
+		if s.style.open {
+			s.style.text.Write(t)
+		}
+	case xml.EndElement:
+		return s.style.end()
+	case xml.StartElement:
+		s.style.start(t)
+		if s.root == nil {
+			if t.Name.Local != "svg" {
+				return fmt.Errorf("the root element must be svg")
+			}
+			s.root = &t
+		}
+		return checkSVGElement(t)
+	}
+	return nil
 }
 
 // styleText collects the character data of a style element, CDATA sections

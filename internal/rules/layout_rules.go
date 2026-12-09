@@ -14,11 +14,17 @@ import (
 
 var requiredDocPages = []string{"overview", "deployment", "integration-guide"}
 
+const (
+	ruleLayout001 = "LAYOUT-001"
+	ruleLayout002 = "LAYOUT-002"
+	ruleDocs001   = "DOCS-001"
+)
+
 func layoutRules() []Rule {
 	return []Rule{
-		{ID: "LAYOUT-001", Since: "1.0.0", Summary: "exactly one connector.yaml, at the repository root", Check: checkSingleDescriptor},
-		{ID: "LAYOUT-002", Since: "1.0.0", Summary: "README.md exists; Dockerfile exists for a Kubernetes deployment", Check: checkRequiredFiles},
-		{ID: "DOCS-001", Since: "1.0.0", Summary: "the required documentation pages exist", Check: checkDocsPages},
+		{ID: ruleLayout001, Since: "1.0.0", Summary: "exactly one connector.yaml, at the repository root", Check: checkSingleDescriptor},
+		{ID: ruleLayout002, Since: "1.0.0", Summary: "README.md exists; Dockerfile exists for a Kubernetes deployment", Check: checkRequiredFiles},
+		{ID: ruleDocs001, Since: "1.0.0", Summary: "the required documentation pages exist", Check: checkDocsPages},
 	}
 }
 
@@ -28,7 +34,7 @@ func checkSingleDescriptor(ctx *Context) []Finding {
 	}
 	found, err := FindDescriptors(ctx.Dir)
 	if err != nil {
-		return []Finding{errorAt("LAYOUT-001", "", "cannot read the repository: %v", err)}
+		return []Finding{errorAt(ruleLayout001, "", "cannot read the repository: %v", err)}
 	}
 
 	var findings []Finding
@@ -38,10 +44,10 @@ func checkSingleDescriptor(ctx *Context) []Finding {
 			hasRoot = true
 			continue
 		}
-		findings = append(findings, errorAt("LAYOUT-001", rel, "a repository holds one connector; only the root %s is allowed", descriptor.FileName))
+		findings = append(findings, errorAt(ruleLayout001, rel, "a repository holds one connector; only the root %s is allowed", descriptor.FileName))
 	}
 	if !hasRoot {
-		findings = append(findings, errorAt("LAYOUT-001", descriptor.FileName, "%s is missing at the repository root", descriptor.FileName))
+		findings = append(findings, errorAt(ruleLayout001, descriptor.FileName, "%s is missing at the repository root", descriptor.FileName))
 	}
 	return findings
 }
@@ -80,10 +86,10 @@ func checkRequiredFiles(ctx *Context) []Finding {
 	}
 	var findings []Finding
 	if !isFile(filepath.Join(ctx.Dir, "README.md")) {
-		findings = append(findings, errorAt("LAYOUT-002", "README.md", "README.md is missing"))
+		findings = append(findings, errorAt(ruleLayout002, "README.md", "README.md is missing"))
 	}
 	if ctx.Descriptor != nil && ctx.Descriptor.Spec.Deployment.Kubernetes != nil && !isFile(filepath.Join(ctx.Dir, "Dockerfile")) {
-		findings = append(findings, errorAt("LAYOUT-002", "Dockerfile", "Dockerfile is missing; a Kubernetes deployment needs one"))
+		findings = append(findings, errorAt(ruleLayout002, "Dockerfile", "Dockerfile is missing; a Kubernetes deployment needs one"))
 	}
 	return findings
 }
@@ -95,14 +101,14 @@ func checkDocsPages(ctx *Context) []Finding {
 	const path = "/spec/docs/path"
 	docs := ctx.Descriptor.Spec.Docs.Path
 	if _, err := resolveInside(ctx.Dir, docs); err != nil {
-		return []Finding{errorAt("DOCS-001", path, "docs path: %v", err)}
+		return []Finding{errorAt(ruleDocs001, path, "docs path: %v", err)}
 	}
 	var findings []Finding
 	for _, page := range requiredDocPages {
 		if isFileInside(ctx.Dir, filepath.Join(docs, page+".md")) || isFileInside(ctx.Dir, filepath.Join(docs, page, "index.md")) {
 			continue
 		}
-		findings = append(findings, errorAt("DOCS-001", path, "page %q is missing: add %s.md or %s/index.md under %s",
+		findings = append(findings, errorAt(ruleDocs001, path, "page %q is missing: add %s.md or %s/index.md under %s",
 			page, page, page, ctx.Descriptor.Spec.Docs.Path))
 	}
 	return findings

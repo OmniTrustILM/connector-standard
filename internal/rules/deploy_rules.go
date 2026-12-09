@@ -17,12 +17,19 @@ import (
 
 const kubernetesPath = "/spec/deployment/kubernetes"
 
+const (
+	ruleDeploy001 = "DEPLOY-001"
+	ruleDeploy002 = "DEPLOY-002"
+	ruleDeploy003 = "DEPLOY-003"
+	ruleDeploy004 = "DEPLOY-004"
+)
+
 func deployRules() []Rule {
 	return []Rule{
-		{ID: "DEPLOY-001", Since: "1.0.0", Summary: "the chart path holds a Chart.yaml named like chart.name", Check: checkChartName},
-		{ID: "DEPLOY-002", Since: "1.0.0", Summary: "the operator manifest matches the declared image and port", Check: checkOperatorManifest},
-		{ID: "DEPLOY-003", Since: "1.0.0", Summary: "the rendered chart matches the declared image and port", Check: checkRenderedChart},
-		{ID: "DEPLOY-004", Since: "1.0.0", Summary: "requests and limits a chart or manifest sets equal sizing.containers where sizing declares them", Check: checkDeployResources},
+		{ID: ruleDeploy001, Since: "1.0.0", Summary: "the chart path holds a Chart.yaml named like chart.name", Check: checkChartName},
+		{ID: ruleDeploy002, Since: "1.0.0", Summary: "the operator manifest matches the declared image and port", Check: checkOperatorManifest},
+		{ID: ruleDeploy003, Since: "1.0.0", Summary: "the rendered chart matches the declared image and port", Check: checkRenderedChart},
+		{ID: ruleDeploy004, Since: "1.0.0", Summary: "requests and limits a chart or manifest sets equal sizing.containers where sizing declares them", Check: checkDeployResources},
 	}
 }
 
@@ -42,24 +49,24 @@ func checkChartName(ctx *Context) []Finding {
 	}
 	const pathPtr = kubernetesPath + "/chart/path"
 	if _, err := resolveInside(ctx.Dir, k.Chart.Path); err != nil {
-		return []Finding{errorAt("DEPLOY-001", pathPtr, "chart path: %v", err)}
+		return []Finding{errorAt(ruleDeploy001, pathPtr, "chart path: %v", err)}
 	}
 	chartYAML, err := resolveInside(ctx.Dir, filepath.Join(k.Chart.Path, "Chart.yaml"))
 	if err != nil {
-		return []Finding{errorAt("DEPLOY-001", pathPtr, "%s has no readable Chart.yaml: %v", k.Chart.Path, err)}
+		return []Finding{errorAt(ruleDeploy001, pathPtr, "%s has no readable Chart.yaml: %v", k.Chart.Path, err)}
 	}
 	raw, err := os.ReadFile(chartYAML)
 	if err != nil {
-		return []Finding{errorAt("DEPLOY-001", pathPtr, "%s has no readable Chart.yaml: %v", k.Chart.Path, err)}
+		return []Finding{errorAt(ruleDeploy001, pathPtr, "%s has no readable Chart.yaml: %v", k.Chart.Path, err)}
 	}
 	var chart struct {
 		Name string `yaml:"name"`
 	}
 	if err := yaml.Unmarshal(raw, &chart); err != nil {
-		return []Finding{errorAt("DEPLOY-001", pathPtr, "Chart.yaml in %s: %v", k.Chart.Path, err)}
+		return []Finding{errorAt(ruleDeploy001, pathPtr, "Chart.yaml in %s: %v", k.Chart.Path, err)}
 	}
 	if chart.Name != k.Chart.Name {
-		return []Finding{errorAt("DEPLOY-001", kubernetesPath+"/chart/name", "Chart.yaml names the chart %q, the descriptor says %q", chart.Name, k.Chart.Name)}
+		return []Finding{errorAt(ruleDeploy001, kubernetesPath+"/chart/name", "Chart.yaml names the chart %q, the descriptor says %q", chart.Name, k.Chart.Name)}
 	}
 	return nil
 }
@@ -71,9 +78,9 @@ func checkOperatorManifest(ctx *Context) []Finding {
 	}
 	containers, err := operatorContainers(ctx, k)
 	if err != nil {
-		return []Finding{errorAt("DEPLOY-002", kubernetesPath+"/operator/manifest", "%v", err)}
+		return []Finding{errorAt(ruleDeploy002, kubernetesPath+"/operator/manifest", "%v", err)}
 	}
-	return compareImageAndPort("DEPLOY-002", kubernetesPath+"/operator/manifest", "the operator manifest", containers[0], k)
+	return compareImageAndPort(ruleDeploy002, kubernetesPath+"/operator/manifest", "the operator manifest", containers[0], k)
 }
 
 func checkRenderedChart(ctx *Context) []Finding {
@@ -84,13 +91,13 @@ func checkRenderedChart(ctx *Context) []Finding {
 	const pathPtr = kubernetesPath + "/chart/path"
 	containers, err := deploy.FromRendered(ctx.Rendered)
 	if err != nil {
-		return []Finding{errorAt("DEPLOY-003", pathPtr, "%v", err)}
+		return []Finding{errorAt(ruleDeploy003, pathPtr, "%v", err)}
 	}
 	connector, ok := chartConnectorContainer(containers, ctx.Descriptor)
 	if !ok {
-		return []Finding{errorAt("DEPLOY-003", pathPtr, "the rendered workload has no containers")}
+		return []Finding{errorAt(ruleDeploy003, pathPtr, "the rendered workload has no containers")}
 	}
-	return compareImageAndPort("DEPLOY-003", pathPtr, "the rendered chart", connector, k)
+	return compareImageAndPort(ruleDeploy003, pathPtr, "the rendered chart", connector, k)
 }
 
 func compareImageAndPort(rule, path, what string, c deploy.Container, k *descriptor.Kubernetes) []Finding {
@@ -220,9 +227,9 @@ func compareResources(index int, sized descriptor.Container, c deploy.Container,
 				continue
 			}
 			if err != nil {
-				findings = append(findings, errorAt("DEPLOY-004", path, "%s sets %s.%s of container %q to %q: %v", what, kind.name, res, sized.Name, kind.found[res], err))
+				findings = append(findings, errorAt(ruleDeploy004, path, "%s sets %s.%s of container %q to %q: %v", what, kind.name, res, sized.Name, kind.found[res], err))
 			} else if differ {
-				findings = append(findings, errorAt("DEPLOY-004", path, "%s sets %s.%s of container %q to %s, sizing says %s", what, kind.name, res, sized.Name, kind.found[res], want))
+				findings = append(findings, errorAt(ruleDeploy004, path, "%s sets %s.%s of container %q to %s, sizing says %s", what, kind.name, res, sized.Name, kind.found[res], want))
 			}
 		}
 	}
