@@ -272,3 +272,35 @@ func TestRenderChartWithTMPDIRInsideTheRepository(t *testing.T) {
 		t.Errorf("staging left %d entries in TMPDIR", len(entries))
 	}
 }
+
+const chartLock = "dependencies:\n  - name: lib\n    version: 0.1.0\n    repository: %s\ndigest: sha256:0\ngenerated: \"2026-01-01T00:00:00Z\"\n"
+
+func TestRenderChartChecksChartLockRepositories(t *testing.T) {
+	useFakeHelm(t)
+	for repository, refused := range map[string]bool{
+		"file://../../../outside": true,
+		"file:///etc/charts/lib":  true,
+		"file://../lib":           false,
+	} {
+		repo := t.TempDir()
+		writeFile(t, filepath.Join(repo, "charts/app/Chart.yaml"), fmt.Sprintf(appWithLib, "file://../lib"))
+		writeFile(t, filepath.Join(repo, "charts/app/Chart.lock"), fmt.Sprintf(chartLock, repository))
+		writeFile(t, filepath.Join(repo, "charts/lib/Chart.yaml"), "apiVersion: v2\nname: lib\nversion: 0.1.0\ntype: library\n")
+		_, err := RenderChart(context.Background(), repo, "charts/app")
+		if refused && (err == nil || !strings.Contains(err.Error(), "outside the repository") || !strings.Contains(err.Error(), "Chart.lock")) {
+			t.Errorf("%s: got %v", repository, err)
+		}
+		if !refused && err != nil {
+			t.Errorf("%s: %v", repository, err)
+		}
+	}
+}
+
+func TestRenderChartRefusesMalformedChartLock(t *testing.T) {
+	useFakeHelm(t)
+	repo := writeChart(t, "apiVersion: v2\nname: plain\nversion: 0.1.0\n")
+	writeFile(t, filepath.Join(repo, "Chart.lock"), "dependencies: [\n")
+	if _, err := RenderChart(context.Background(), repo, "."); err == nil || !strings.Contains(err.Error(), "Chart.lock") {
+		t.Fatalf("got %v", err)
+	}
+}

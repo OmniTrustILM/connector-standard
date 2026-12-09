@@ -28,12 +28,14 @@ const (
 // SkippedDirs are not part of the connector repository's own tree.
 var SkippedDirs = map[string]bool{".git": true, "node_modules": true, "vendor": true}
 
+type dependency struct {
+	Name       string `yaml:"name"`
+	Repository string `yaml:"repository"`
+}
+
 type chartFile struct {
-	Name         string `yaml:"name"`
-	Dependencies []struct {
-		Name       string `yaml:"name"`
-		Repository string `yaml:"repository"`
-	} `yaml:"dependencies"`
+	Name         string       `yaml:"name"`
+	Dependencies []dependency `yaml:"dependencies"`
 }
 
 // RenderChart renders the chart at chartPath, relative to repoDir, with its
@@ -41,7 +43,8 @@ type chartFile struct {
 // It works on a staged copy of the repository, so the repository
 // is never written to and local dependencies inside it resolve: when Chart.yaml
 // declares dependencies they are built in the copy first. A symlink that
-// resolves outside the repository, or a file:// dependency outside it, is refused.
+// resolves outside the repository, or a file:// dependency in Chart.yaml or
+// Chart.lock outside it, is refused.
 func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error) {
 	helm, err := exec.LookPath("helm")
 	if err != nil {
@@ -77,13 +80,13 @@ func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error)
 		return nil, fmt.Errorf("read Chart.yaml: %w", err)
 	}
 
+	if err := checkLocalDependencies(stage, chartDir, "Chart.yaml", chart.Dependencies); err != nil {
+		return nil, err
+	}
+	if err := checkChartLock(stage, chartDir); err != nil {
+		return nil, err
+	}
 	if len(chart.Dependencies) > 0 {
-		for _, dep := range chart.Dependencies {
-			local, ok := strings.CutPrefix(dep.Repository, "file://")
-			if ok && (filepath.IsAbs(local) || !inside(stage, filepath.Join(chartDir, local))) {
-				return nil, fmt.Errorf("dependency %s: %s is outside the repository", dep.Name, dep.Repository)
-			}
-		}
 		if _, err := runHelm(ctx, helm, "dependency", "build", chartDir); err != nil {
 			return nil, err
 		}
@@ -93,6 +96,37 @@ func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error)
 		release = shortReleaseName
 	}
 	return runHelm(ctx, helm, "template", "--", release, chartDir)
+}
+
+// checkChartLock applies checkLocalDependencies to Chart.lock, which Helm
+// builds from when it is present.
+func checkChartLock(stage, chartDir string) error {
+	raw, err := os.ReadFile(filepath.Join(chartDir, "Chart.lock"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read Chart.lock: %w", err)
+	}
+	var lock struct {
+		Dependencies []dependency `yaml:"dependencies"`
+	}
+	if err := yaml.Unmarshal(raw, &lock); err != nil {
+		return fmt.Errorf("read Chart.lock: %w", err)
+	}
+	return checkLocalDependencies(stage, chartDir, "Chart.lock", lock.Dependencies)
+}
+
+// checkLocalDependencies refuses a file:// dependency, listed in file, that is
+// absolute or resolves outside the staged repository.
+func checkLocalDependencies(stage, chartDir, file string, deps []dependency) error {
+	for _, dep := range deps {
+		local, ok := strings.CutPrefix(dep.Repository, "file://")
+		if ok && (filepath.IsAbs(local) || !inside(stage, filepath.Join(chartDir, local))) {
+			return fmt.Errorf("dependency %s in %s: %s is outside the repository", dep.Name, file, dep.Repository)
+		}
+	}
+	return nil
 }
 
 // RealPath returns dir as an absolute path with every symlink resolved, so
