@@ -76,8 +76,9 @@ func Probe(ctx context.Context, baseURL string, client *http.Client) (descriptor
 // dropping its fragment.
 func endpoint(base *url.URL, path string) string {
 	u := *base
-	u.Path = strings.TrimRight(u.Path, "/") + path
-	u.RawPath = ""
+	// Join on the escaped path so an encoded slash in the base stays encoded.
+	u.RawPath = strings.TrimRight(base.EscapedPath(), "/") + path
+	u.Path = strings.TrimRight(base.Path, "/") + path
 	u.Fragment, u.RawFragment = "", ""
 	return u.String()
 }

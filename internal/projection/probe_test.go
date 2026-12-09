@@ -214,6 +214,7 @@ func TestProbeJoinsEndpointsOntoTheBasePath(t *testing.T) {
 		"https://host/base/":               {"https://host/base/v1", "https://host/base/v2/info"},
 		"https://host":                     {"https://host/v1", "https://host/v2/info"},
 		"https://host/base/?token=abc#top": {"https://host/base/v1?token=abc", "https://host/base/v2/info?token=abc"},
+		"https://host/tenant%2Fname":       {"https://host/tenant%2Fname/v1", "https://host/tenant%2Fname/v2/info"},
 	} {
 		rec := &urlRecorder{}
 		_, _, _, _ = Probe(context.Background(), base, &http.Client{Transport: rec})
