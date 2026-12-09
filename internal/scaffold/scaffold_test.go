@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
 	"github.com/OmniTrustILM/connector-standard/schema"
@@ -212,12 +212,12 @@ func TestLongestIDIsAccepted(t *testing.T) {
 	}
 }
 
-func TestOverviewHasNoTitle(t *testing.T) {
+func TestEveryPageHasATitle(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := Write(dir, Params{ID: "acme-ca-connector"}); err != nil {
 		t.Fatal(err)
 	}
-	for page, wantTitle := range map[string]bool{"overview.md": false, "deployment.md": true, "integration-guide.md": true} {
+	for page, wantTitle := range map[string]bool{"overview.md": true, "deployment.md": true, "integration-guide.md": true} {
 		raw, err := os.ReadFile(filepath.Join(dir, "docs/site", page))
 		if err != nil {
 			t.Fatal(err)
@@ -373,5 +373,23 @@ func TestGeneratedFilesContent(t *testing.T) {
 	pdb := m.Spec["lifecycle"].(map[string]any)["podDisruptionBudget"].(map[string]any)
 	if pdb["enabled"] != false {
 		t.Errorf("operator PDB enabled: %v", pdb["enabled"])
+	}
+}
+
+func TestRollbackReportsWhatItCouldNotRemove(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "docs"), 0o755)
+	os.WriteFile(filepath.Join(dir, "docs", "kept.md"), []byte("x"), 0o644)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	w := &rootWriter{root: root, created: []string{"docs"}}
+	if err := w.rollback(); err == nil || !strings.Contains(err.Error(), "docs") {
+		t.Errorf("rollback: got %v", err)
+	}
+	if err := removeDirs([]string{dir}); err == nil || !strings.Contains(err.Error(), dir) {
+		t.Errorf("removeDirs: got %v", err)
 	}
 }

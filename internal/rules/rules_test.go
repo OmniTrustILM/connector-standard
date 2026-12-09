@@ -22,7 +22,7 @@ func load(t *testing.T, name string) *Context {
 }
 
 func TestRunRejectsUnknownVersion(t *testing.T) {
-	for _, v := range []string{"9.0.0", "abc"} {
+	for _, v := range []string{"9.0.0", "abc", "0.9.0", "1.0.0-rc.1"} {
 		if _, err := Run(&Context{}, v); err == nil {
 			t.Errorf("Run accepted version %q", v)
 		}

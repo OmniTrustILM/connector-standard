@@ -17,8 +17,11 @@ const (
 	Warning Severity = "warning"
 )
 
-// Latest is the newest rules version.
-const Latest = "1.0.0"
+// Earliest and Latest are the oldest and the newest rules versions.
+const (
+	Earliest = "1.0.0"
+	Latest   = "1.0.0"
+)
 
 // Finding is one place where a repository breaks a rule; Path is a JSON pointer
 // into the descriptor, or empty when the finding is not about a descriptor field.
@@ -61,7 +64,7 @@ func Run(ctx *Context, version string) ([]Finding, error) {
 	return runRules(All(), ctx, version)
 }
 
-// CheckVersion reports whether version is a semantic version no newer than Latest.
+// CheckVersion reports whether version is a semantic version from Earliest to Latest.
 func CheckVersion(version string) error {
 	_, err := parseVersion(version)
 	return err
@@ -72,8 +75,8 @@ func parseVersion(version string) (*semver.Version, error) {
 	if err != nil {
 		return nil, fmt.Errorf("rules version %q: %w", version, err)
 	}
-	if target.GreaterThan(semver.MustParse(Latest)) {
-		return nil, fmt.Errorf("rules version %s is newer than the latest, %s", version, Latest)
+	if target.LessThan(semver.MustParse(Earliest)) || target.GreaterThan(semver.MustParse(Latest)) {
+		return nil, fmt.Errorf("rules version %s is not supported: use a version from %s to %s", version, Earliest, Latest)
 	}
 	return target, nil
 }

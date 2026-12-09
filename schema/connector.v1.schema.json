@@ -59,7 +59,7 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "required": ["code"],
+                    "required": ["code", "version"],
                     "properties": {
                       "code": { "type": "string" },
                       "version": { "type": "string" },
@@ -246,38 +246,29 @@
         "group": { "type": "string" },
         "bind": {
           "type": "object",
-          "oneOf": [
-            { "required": ["env"], "properties": { "env": { "type": "string" } } },
-            {
-              "required": ["secretRef"],
-              "properties": {
-                "secretRef": {
-                  "type": "object",
-                  "required": ["name", "key"],
-                  "properties": { "name": { "type": "string" }, "key": { "type": "string" } }
-                }
-              }
+          "properties": {
+            "env": { "type": "string" },
+            "secretRef": {
+              "type": "object",
+              "required": ["name", "key"],
+              "properties": { "name": { "type": "string" }, "key": { "type": "string" } }
             },
-            {
-              "required": ["secretFile"],
-              "properties": {
-                "secretFile": {
-                  "type": "object",
-                  "required": ["path"],
-                  "properties": { "path": { "type": "string" } }
-                }
-              }
+            "secretFile": {
+              "type": "object",
+              "required": ["path"],
+              "properties": { "path": { "type": "string" } }
             },
-            {
-              "required": ["image"],
-              "properties": {
-                "image": {
-                  "type": "object",
-                  "required": ["container"],
-                  "properties": { "container": { "type": "string" } }
-                }
-              }
+            "image": {
+              "type": "object",
+              "required": ["container"],
+              "properties": { "container": { "type": "string" } }
             }
+          },
+          "oneOf": [
+            { "required": ["env"] },
+            { "required": ["secretRef"] },
+            { "required": ["secretFile"] },
+            { "required": ["image"] }
           ]
         }
       }

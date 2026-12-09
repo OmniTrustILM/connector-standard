@@ -8,6 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/OmniTrustILM/connector-standard/internal/compat"
+	"github.com/OmniTrustILM/connector-standard/internal/deploy"
 	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
 )
 
@@ -157,47 +158,48 @@ func checkSizing(ctx *Context) []Finding {
 	names := map[string]bool{}
 	for i, c := range s.Containers {
 		base := fmt.Sprintf("/spec/sizing/containers/%d", i)
-		if names[c.Name] {
-			add(base+"/name", "container name %q is used twice", c.Name)
+		name := c.Name
+		if isConnectorSizing(name, ctx.Descriptor) {
+			name = deploy.ConnectorContainerName
 		}
-		names[c.Name] = true
+		if names[name] {
+			add(base+"/name", "container name %q is used twice (%q and the connector id both name the connector container)", c.Name, deploy.ConnectorContainerName)
+		}
+		names[name] = true
 		findings = append(findings, quantityFindings(base+"/requests", c.Requests)...)
 		findings = append(findings, quantityFindings(base+"/limits", c.Limits)...)
 	}
 	findings = append(findings, quantityFindings("/spec/sizing/host", hostQuantities(s.Host))...)
 	findings = append(findings, quantityFindings("/spec/sizing/storage", storageQuantities(s.Storage))...)
-	if s.Database != nil && s.Database.Initial != "" {
-		findings = append(findings, quantityFindings("/spec/sizing/database", map[string]string{"initial": s.Database.Initial})...)
+	if s.Database != nil {
+		findings = append(findings, quantityFindings("/spec/sizing/database", present(map[string]*string{"initial": s.Database.Initial}))...)
 	}
 	return findings
 }
 
-// hostQuantities returns the host quantities that are set; the host fields
-// cannot tell an empty value from an absent one.
+// hostQuantities returns the host quantities that are present, empty ones included.
 func hostQuantities(h *descriptor.Host) map[string]string {
 	if h == nil {
 		return nil
 	}
-	quantities := map[string]string{}
-	for name, value := range map[string]string{"cpu": h.CPU, "memory": h.Memory, "disk": h.Disk} {
-		if value != "" {
-			quantities[name] = value
-		}
-	}
-	return quantities
+	return present(map[string]*string{"cpu": h.CPU, "memory": h.Memory, "disk": h.Disk})
 }
 
 // storageQuantities returns the storage quantities that are present, empty
 // ones included.
 func storageQuantities(s descriptor.Storage) map[string]string {
-	quantities := map[string]string{}
-	if s.Ephemeral != nil {
-		quantities["ephemeral"] = *s.Ephemeral
+	return present(map[string]*string{"ephemeral": s.Ephemeral, "persistent": s.Persistent})
+}
+
+// present returns the values of the quantities that are set.
+func present(quantities map[string]*string) map[string]string {
+	out := map[string]string{}
+	for name, value := range quantities {
+		if value != nil {
+			out[name] = *value
+		}
 	}
-	if s.Persistent != nil {
-		quantities["persistent"] = *s.Persistent
-	}
-	return quantities
+	return out
 }
 
 // quantityFindings reports every present quantity that is not a non-negative
@@ -209,9 +211,9 @@ func quantityFindings(base string, quantities map[string]string) []Finding {
 		q, err := resource.ParseQuantity(value)
 		switch {
 		case err != nil:
-			findings = append(findings, errorAt("DESC-006", base+"/"+name, "%q is not a Kubernetes quantity", value))
+			findings = append(findings, errorAt("DESC-006", base+descriptor.Pointer(name), "%q is not a Kubernetes quantity", value))
 		case q.Sign() < 0:
-			findings = append(findings, errorAt("DESC-006", base+"/"+name, "%q must not be negative", value))
+			findings = append(findings, errorAt("DESC-006", base+descriptor.Pointer(name), "%q must not be negative", value))
 		}
 	}
 	return findings

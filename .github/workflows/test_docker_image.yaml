@@ -22,3 +22,16 @@ jobs:
       image: ilm/connector-check
       cache-scope: connector-check
       pre-build: none
+
+  run-check:
+    name: Run connector-check in the image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the image
+        run: docker build -t connector-check:test .
+      - name: Check a generated repository with a Helm chart, mounted read-only
+        run: |
+          repo="$(mktemp -d)"
+          docker run --rm --user "$(id -u):$(id -g)" -v "$repo:/repo" connector-check:test init --id example-connector /repo
+          docker run --rm -v "$repo:/repo:ro" connector-check:test check /repo

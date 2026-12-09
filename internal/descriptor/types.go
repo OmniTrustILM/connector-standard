@@ -122,10 +122,10 @@ type Container struct {
 }
 
 type Host struct {
-	CPU    string `yaml:"cpu"`
-	Memory string `yaml:"memory"`
-	Disk   string `yaml:"disk"`
-	OS     string `yaml:"os"`
+	CPU    *string `yaml:"cpu"`
+	Memory *string `yaml:"memory"`
+	Disk   *string `yaml:"disk"`
+	OS     string  `yaml:"os"`
 }
 
 type Storage struct {
@@ -134,7 +134,7 @@ type Storage struct {
 }
 
 type SizingDatabase struct {
-	Initial string `yaml:"initial"`
+	Initial *string `yaml:"initial"`
 }
 
 type Docs struct {

@@ -159,3 +159,32 @@ func TestCheckDocuments(t *testing.T) {
 		}
 	}
 }
+
+func TestSchemaViolations(t *testing.T) {
+	valid := string(readTestdata(t, "valid", "example-authority-connector.yaml"))
+	tests := []struct{ name, old, new, path string }{
+		{"env and image bind", "bind: { env: JAVA_OPTS }", "bind: { env: JAVA_OPTS, image: {} }", "/spec/deployment/kubernetes/parameters/0/bind"},
+		{"env and incomplete secretRef bind", "bind: { env: JAVA_OPTS }", "bind: { env: JAVA_OPTS, secretRef: { name: connector-config } }", "/spec/deployment/kubernetes/parameters/0/bind"},
+		{"empty bind", "bind: { env: JAVA_OPTS }", "bind: {}", "/spec/deployment/kubernetes/parameters/0/bind"},
+		{"interface without version", "{ code: authority, version: v3, features: [certificateRegistration] }", "{ code: authority, features: [certificateRegistration] }", "/spec/capabilities/v2/interfaces/0/version"},
+		{"slash in a quantity name", "limits: { memory: 512Mi }", "limits: { memory: 512Mi, example.com/device: true }", "/spec/sizing/containers/0/limits/example.com~1device"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			raw := strings.Replace(valid, tt.old, tt.new, 1)
+			if raw == valid {
+				t.Fatalf("fixture has no %q", tt.old)
+			}
+			violations, err := ValidateSchema([]byte(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range violations {
+				if v.Path == tt.path {
+					return
+				}
+			}
+			t.Fatalf("no violation at %q in %v", tt.path, violations)
+		})
+	}
+}

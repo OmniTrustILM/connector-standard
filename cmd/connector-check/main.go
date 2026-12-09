@@ -8,15 +8,18 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/OmniTrustILM/connector-standard/internal/deploy"
 	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
 	"github.com/OmniTrustILM/connector-standard/internal/projection"
+	"github.com/OmniTrustILM/connector-standard/internal/redact"
 	"github.com/OmniTrustILM/connector-standard/internal/report"
 	"github.com/OmniTrustILM/connector-standard/internal/rules"
 	"github.com/OmniTrustILM/connector-standard/internal/scaffold"
@@ -47,7 +50,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usageText)
 		return exitUsage
 	}
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	switch args[0] {
 	case "check":
 		return runCheck(ctx, args[1:], stdout, stderr)
@@ -84,7 +88,7 @@ func fail(stderr io.Writer, format string, a ...any) int {
 // warn prints a probe warning, if there is one, to stderr.
 func warn(stderr io.Writer, url, warning string) {
 	if warning != "" {
-		fmt.Fprintf(stderr, "connector-check: warning: probe %s: %s\n", url, warning)
+		fmt.Fprintf(stderr, "connector-check: warning: probe %s: %s\n", redact.URL(url), warning)
 	}
 }
 
@@ -132,7 +136,7 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if *url != "" {
 		observed, id, warning, err := projection.Probe(ctx, *url, nil)
 		if err != nil {
-			return fail(stderr, "probe %s: %v", *url, err)
+			return fail(stderr, "probe %s: %v", redact.URL(*url), err)
 		}
 		warn(stderr, *url, warning)
 		rctx.Observed, rctx.ObservedID = &observed, id
@@ -155,7 +159,8 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 // renderChart renders the chart the descriptor declares. It returns nothing when
 // the descriptor is unreadable or declares no chart, or when the chart path is
 // not a usable chart inside the repository: DESC-001 and DEPLOY-001 report those.
-// A chart that helm cannot render becomes a DEPLOY-003 finding; a missing helm is an error.
+// A chart that helm cannot render becomes a DEPLOY-003 finding; a missing helm
+// and a cancelled check are errors.
 func renderChart(ctx context.Context, dir string, raw []byte) ([]byte, *rules.Finding, error) {
 	d, err := descriptor.Parse(raw)
 	if err != nil || d.Spec.Deployment.Kubernetes == nil || d.Spec.Deployment.Kubernetes.Chart.Path == "" {
@@ -166,6 +171,9 @@ func renderChart(ctx context.Context, dir string, raw []byte) ([]byte, *rules.Fi
 		return nil, nil, nil
 	}
 	rendered, err := deploy.RenderChart(ctx, dir, chartPath)
+	if ctx.Err() != nil {
+		return nil, nil, ctx.Err()
+	}
 	if errors.Is(err, deploy.ErrHelmNotFound) {
 		return nil, nil, err
 	}
@@ -195,7 +203,7 @@ func runProject(ctx context.Context, args []string, stdout, stderr io.Writer) in
 
 	caps, _, warning, err := projection.Probe(ctx, *url, nil)
 	if err != nil {
-		return fail(stderr, "probe %s: %v", *url, err)
+		return fail(stderr, "probe %s: %v", redact.URL(*url), err)
 	}
 	warn(stderr, *url, warning)
 	if *write {

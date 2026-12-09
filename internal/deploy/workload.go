@@ -8,13 +8,16 @@ import (
 	"io"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 const (
 	connectorAPIVersion    = "otilm.com/v1alpha1"
 	connectorKind          = "Connector"
 	ConnectorContainerName = "connector"
+	// defaultServicePort is the port the operator's Connector CRD defaults
+	// spec.service.port to.
+	defaultServicePort = 8080
 )
 
 // Container is what the standard compares of one container.
@@ -107,34 +110,58 @@ type connectorManifest struct {
 	Kind       string `yaml:"kind"`
 	Spec       struct {
 		Image struct {
+			Registry   string `yaml:"registry"`
 			Repository string `yaml:"repository"`
+			Name       string `yaml:"name"`
 		} `yaml:"image"`
-		Service struct {
-			Port int32 `yaml:"port"`
+		Service *struct {
+			Port *int32 `yaml:"port"`
 		} `yaml:"service"`
 		Resources resources `yaml:"resources"`
 	} `yaml:"spec"`
 }
 
 // FromConnectorManifest returns the one container of an operator Connector
-// resource, named ConnectorContainerName. spec.image.repository is read as
-// written; placeholders in other fields are ignored.
+// resource, named ConnectorContainerName. Its image repository joins the
+// non-empty spec.image registry, repository and name with "/", as the operator
+// does, and a spec.service without a port has the CRD's default port.
+// Placeholders in other fields are ignored. Every document of the manifest
+// must parse; the first is the Connector.
 func FromConnectorManifest(manifest []byte) ([]Container, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(manifest))
 	var m connectorManifest
-	if err := yaml.Unmarshal(manifest, &m); err != nil {
+	if err := dec.Decode(&m); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("read operator manifest: %w", err)
+	}
+	for {
+		var rest yaml.Node
+		if err := dec.Decode(&rest); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("read operator manifest: %w", err)
+		}
 	}
 	if m.APIVersion != connectorAPIVersion || m.Kind != connectorKind {
 		return nil, fmt.Errorf("the manifest is a %s of %s, want a %s of %s", m.Kind, m.APIVersion, connectorKind, connectorAPIVersion)
 	}
+	var segments []string
+	for _, s := range []string{m.Spec.Image.Registry, m.Spec.Image.Repository, m.Spec.Image.Name} {
+		if s != "" {
+			segments = append(segments, s)
+		}
+	}
 	c := Container{
 		Name:            ConnectorContainerName,
-		ImageRepository: m.Spec.Image.Repository,
+		ImageRepository: strings.Join(segments, "/"),
 		Requests:        m.Spec.Resources.Requests,
 		Limits:          m.Spec.Resources.Limits,
 	}
-	if m.Spec.Service.Port != 0 {
-		c.Ports = []int32{m.Spec.Service.Port}
+	if svc := m.Spec.Service; svc != nil {
+		port := int32(defaultServicePort)
+		if svc.Port != nil {
+			port = *svc.Port
+		}
+		c.Ports = []int32{port}
 	}
 	return []Container{c}, nil
 }

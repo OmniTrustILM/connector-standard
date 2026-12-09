@@ -35,13 +35,18 @@ func FromV1(body []byte) (*descriptor.V1, error) {
 }
 
 // FromV2 projects the body of GET /v2/info and returns connector.id separately;
-// a body without connector.id is an error.
+// a body without connector.id, without the interfaces array, or with an
+// interface that has no code or no version is an error.
 func FromV2(body []byte) (*descriptor.V2, string, error) {
 	var info *struct {
 		Connector struct {
 			ID string `json:"id"`
 		} `json:"connector"`
-		Interfaces []descriptor.Interface `json:"interfaces"`
+		Interfaces []struct {
+			Code     string   `json:"code"`
+			Version  *string  `json:"version"`
+			Features []string `json:"features"`
+		} `json:"interfaces"`
 	}
 	if err := json.Unmarshal(body, &info); err != nil {
 		return nil, "", fmt.Errorf("v2 info body: %w", err)
@@ -52,12 +57,20 @@ func FromV2(body []byte) (*descriptor.V2, string, error) {
 	if info.Connector.ID == "" {
 		return nil, "", errors.New("v2 info body: connector.id is missing")
 	}
+	if info.Interfaces == nil {
+		return nil, "", errors.New("v2 info body: interfaces is missing")
+	}
+	interfaces := make([]descriptor.Interface, 0, len(info.Interfaces))
 	for i, in := range info.Interfaces {
 		if in.Code == "" {
 			return nil, "", fmt.Errorf("v2 info body: interface %d has no code", i)
 		}
+		if in.Version == nil {
+			return nil, "", fmt.Errorf("v2 info body: interface %d (%s) has no version", i, in.Code)
+		}
+		interfaces = append(interfaces, descriptor.Interface{Code: in.Code, Version: *in.Version, Features: in.Features})
 	}
-	v2 := Normalize(descriptor.Capabilities{V2: &descriptor.V2{Interfaces: info.Interfaces}}).V2
+	v2 := Normalize(descriptor.Capabilities{V2: &descriptor.V2{Interfaces: interfaces}}).V2
 	return v2, info.Connector.ID, nil
 }
 
@@ -160,21 +173,37 @@ func diffV1(declared, observed *descriptor.V1) []string {
 }
 
 func diffV2(declared, observed *descriptor.V2) []string {
-	d, o := map[string][]string{}, map[string][]string{}
+	d, o := map[interfaceKey][]string{}, map[interfaceKey][]string{}
 	if declared != nil {
 		for _, i := range declared.Interfaces {
-			d[i.Code+" "+i.Version] = i.Features
+			d[interfaceKey{i.Code, i.Version}] = i.Features
 		}
 	}
 	if observed != nil {
 		for _, i := range observed.Interfaces {
-			o[i.Code+" "+i.Version] = i.Features
+			o[interfaceKey{i.Code, i.Version}] = i.Features
 		}
 	}
+	keys := make([]interfaceKey, 0, len(d)+len(o))
+	for k := range d {
+		keys = append(keys, k)
+	}
+	for k := range o {
+		if _, ok := d[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].code != keys[j].code {
+			return keys[i].code < keys[j].code
+		}
+		return keys[i].version < keys[j].version
+	})
 	var lines []string
-	for _, name := range union(d, o) {
-		df, inD := d[name]
-		of, inO := o[name]
+	for _, k := range keys {
+		name := k.code + " " + k.version
+		df, inD := d[k]
+		of, inO := o[k]
 		switch {
 		case !inO:
 			lines = append(lines, fmt.Sprintf("v2 %s: interface declared but not observed", name))

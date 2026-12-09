@@ -9,7 +9,7 @@ import (
 	"reflect"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
 )
@@ -19,12 +19,16 @@ const indentStep = 2
 // WriteCapabilities replaces spec.capabilities in the descriptor at path with c.
 // The YAML tree only locates the block; the new block is spliced into the
 // original text so every other line, comment and key order stays as it was.
+// A descriptor that is a symlink or not a regular file is refused.
 func WriteCapabilities(path string, c descriptor.Capabilities) error {
-	original, err := os.ReadFile(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
-	info, err := os.Stat(path)
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s must be a regular file, not a symlink or a directory", path)
+	}
+	original, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
@@ -120,9 +124,10 @@ func withoutCapabilities(src []byte) (map[string]any, error) {
 }
 
 // valueOnNextLines reports whether the value of the key is a block that starts
-// on the lines after the key, or is empty.
+// on the lines after the key, or is left out, so the key line can take a block.
+// An explicit null such as "null" or "~" is a value on the key line.
 func valueOnNextLines(key, value *yaml.Node) bool {
-	if value.Kind == yaml.ScalarNode && value.Tag == "!!null" {
+	if value.Kind == yaml.ScalarNode && value.Tag == "!!null" && value.Value == "" {
 		return true
 	}
 	return value.Line > key.Line && value.Style&yaml.FlowStyle == 0 && value.Kind != yaml.ScalarNode

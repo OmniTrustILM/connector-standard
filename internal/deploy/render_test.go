@@ -304,3 +304,82 @@ func TestRenderChartRefusesMalformedChartLock(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestRenderChartLeavesOutOutsideSymlinksBesideTheChart(t *testing.T) {
+	log := useFakeHelm(t)
+	repo := t.TempDir()
+	writeFile(t, filepath.Join(repo, "deploy/charts/app/Chart.yaml"), "apiVersion: v2\nname: app\nversion: 0.1.0\n")
+	outside := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, ".venv/bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(repo, ".venv/bin/python")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RenderChart(context.Background(), repo, "deploy/charts/app"); err != nil {
+		t.Fatal(err)
+	}
+	if got := calls(t, log); len(got) != 1 {
+		t.Fatalf("calls: %v", got)
+	}
+}
+
+func TestRenderChartRefusesOutsideSymlinkInALocalDependency(t *testing.T) {
+	useFakeHelm(t)
+	repo := t.TempDir()
+	writeFile(t, filepath.Join(repo, "charts/app/Chart.yaml"), fmt.Sprintf(appWithLib, "file://../lib"))
+	writeFile(t, filepath.Join(repo, "charts/lib/Chart.yaml"), "apiVersion: v2\nname: lib\nversion: 0.1.0\ntype: library\n")
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	writeFile(t, outside, "secret")
+	if err := os.Symlink(outside, filepath.Join(repo, "charts/lib/files.txt")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := RenderChart(context.Background(), repo, "charts/app")
+	if err == nil || !strings.Contains(err.Error(), "outside the repository") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRenderChartHelmMissingKeepsTheLookupError(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	chart := writeChart(t, "apiVersion: v2\nname: plain\nversion: 0.1.0\n")
+	_, err := RenderChart(context.Background(), chart, ".")
+	if !errors.Is(err, ErrHelmNotFound) || !strings.Contains(err.Error(), "executable file not found") {
+		t.Errorf("want ErrHelmNotFound with the lookup error, got %v", err)
+	}
+}
+
+func TestRenderChartRedactsURLsInHelmErrors(t *testing.T) {
+	useFakeHelm(t)
+	t.Setenv("HELM_FAIL", "Error: failed to fetch https://charts.example.com/lib-1.0.0.tgz?X-Signature=s3cr3t : 403 Forbidden")
+	chart := writeChart(t, "apiVersion: v2\nname: plain\nversion: 0.1.0\n")
+	_, err := RenderChart(context.Background(), chart, ".")
+	if err == nil || strings.Contains(err.Error(), "s3cr3t") || !strings.Contains(err.Error(), "https://charts.example.com/lib-1.0.0.tgz") {
+		t.Errorf("want the URL without its query, got %v", err)
+	}
+}
+
+func TestRenderChartRegistersHTTPRepositoriesInAPrivateConfig(t *testing.T) {
+	log := useFakeHelm(t)
+	chart := writeChart(t, "apiVersion: v2\nname: app\nversion: 0.1.0\ndependencies:\n"+
+		"  - {name: a, version: 1.0.0, repository: https://charts.example.com/stable}\n"+
+		"  - {name: b, version: 1.0.0, repository: https://charts.example.com/stable}\n"+
+		"  - {name: c, version: 1.0.0, repository: oci://example.com/charts}\n")
+	writeFile(t, filepath.Join(chart, "Chart.lock"), fmt.Sprintf(chartLock, "http://plain.example.com/charts"))
+	repoConfig := filepath.Join(t.TempDir(), "user-repositories.yaml")
+	t.Setenv("HELM_REPOSITORY_CONFIG", repoConfig)
+
+	if _, err := RenderChart(context.Background(), chart, "."); err != nil {
+		t.Fatal(err)
+	}
+	got := calls(t, log)
+	if len(got) != 4 ||
+		got[0] != "repo add dependency-0 https://charts.example.com/stable" ||
+		got[1] != "repo add dependency-1 http://plain.example.com/charts" ||
+		!strings.HasPrefix(got[2], "dependency build ") || !strings.HasPrefix(got[3], "template ") {
+		t.Fatalf("calls: %v", got)
+	}
+	if _, err := os.Stat(repoConfig); err == nil {
+		t.Error("the user's repository configuration was written to")
+	}
+}

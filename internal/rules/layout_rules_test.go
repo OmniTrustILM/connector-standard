@@ -1,6 +1,9 @@
 package rules
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -384,6 +387,35 @@ func TestSVGShapes(t *testing.T) {
 func TestPNGNotDecodable(t *testing.T) {
 	if err := checkPNG([]byte("nope")); err == nil {
 		t.Error("garbage accepted as PNG")
+	}
+}
+
+func encodePNG(t *testing.T, side int) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, side, side))
+	for i := range img.Pix {
+		img.Pix[i] = byte(i * 7)
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestPNGWithDamagedPixelDataIsRefused(t *testing.T) {
+	data := encodePNG(t, 16)
+	if err := checkPNG(data); err != nil {
+		t.Fatalf("a whole PNG: %v", err)
+	}
+	if err := checkPNG(data[:len(data)/2]); err == nil {
+		t.Error("a PNG cut short after its header was accepted")
+	}
+}
+
+func TestPNGLargerThanTheSideLimitIsRefused(t *testing.T) {
+	if err := checkPNG(encodePNG(t, maxPNGSide+1)); err == nil || !strings.Contains(err.Error(), "pixels") {
+		t.Errorf("got %v", err)
 	}
 }
 

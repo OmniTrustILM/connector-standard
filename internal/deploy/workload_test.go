@@ -174,3 +174,44 @@ spec:
 		t.Fatalf("containers: %+v", got)
 	}
 }
+
+func TestFromConnectorManifestJoinsImageSegments(t *testing.T) {
+	for image, want := range map[string]string{
+		"{registry: hub.example.com, repository: ilm, name: example-connector, tag: 1.0.0}": "hub.example.com/ilm/example-connector",
+		"{registry: hub.example.com, repository: ilm/example-connector, tag: 1.0.0}":        "hub.example.com/ilm/example-connector",
+		"{repository: hub.example.com/ilm/example-connector, tag: 1.0.0}":                   "hub.example.com/ilm/example-connector",
+	} {
+		manifest := "apiVersion: otilm.com/v1alpha1\nkind: Connector\nspec:\n  image: " + image + "\n  service: {port: 8080}\n"
+		got, err := FromConnectorManifest([]byte(manifest))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got[0].ImageRepository != want {
+			t.Errorf("%s: got %q, want %q", image, got[0].ImageRepository, want)
+		}
+	}
+}
+
+func TestFromConnectorManifestDefaultsTheServicePort(t *testing.T) {
+	for service, want := range map[string][]int32{
+		"  service: {type: ClusterIP}\n": {8080},
+		"  service: {port: 9000}\n":      {9000},
+		"":                               nil,
+	} {
+		manifest := "apiVersion: otilm.com/v1alpha1\nkind: Connector\nspec:\n  image: {repository: example.com/x}\n" + service
+		got, err := FromConnectorManifest([]byte(manifest))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got[0].Ports, want) {
+			t.Errorf("%q: ports %v, want %v", service, got[0].Ports, want)
+		}
+	}
+}
+
+func TestFromConnectorManifestReadsTheWholeStream(t *testing.T) {
+	manifest := "apiVersion: otilm.com/v1alpha1\nkind: Connector\nspec:\n  image: {repository: example.com/x}\n  service: {port: 8080}\n---\nkind: [\n"
+	if _, err := FromConnectorManifest([]byte(manifest)); err == nil {
+		t.Error("want an error for a malformed later document")
+	}
+}

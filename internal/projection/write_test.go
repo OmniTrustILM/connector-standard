@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
 )
@@ -276,5 +276,35 @@ func TestFlowEndWithoutClosingBracket(t *testing.T) {
 	value := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle, Line: 1, Column: 15}
 	if _, ok := flowEnd([]string{"  capabilities: {a: 1", "  other: 1"}, value); ok {
 		t.Fatal("found an end that is not there")
+	}
+}
+
+func TestWriteReplacesExplicitNullCapabilities(t *testing.T) {
+	for _, header := range []string{"capabilities: null # observed", "capabilities: ~ # observed"} {
+		path := writeSource(t, "spec:\n  "+header+"\n  other: 1\n")
+		if err := WriteCapabilities(path, written); err != nil {
+			t.Fatalf("%s: %v", header, err)
+		}
+		b, _ := os.ReadFile(path)
+		if !strings.HasPrefix(string(b), "spec:\n  capabilities: # observed\n") || !strings.HasSuffix(string(b), "  other: 1\n") {
+			t.Fatalf("got:\n%s", b)
+		}
+	}
+}
+
+func TestWriteRefusesASymlinkedDescriptor(t *testing.T) {
+	target, orig := copyDescriptor(t, "example-authority-connector.yaml")
+	link := filepath.Join(t.TempDir(), descriptor.FileName)
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteCapabilities(link, written); err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Fatalf("got %v", err)
+	}
+	if b, _ := os.ReadFile(target); string(b) != string(orig) {
+		t.Error("the target was changed")
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Error("the symlink was replaced")
 	}
 }

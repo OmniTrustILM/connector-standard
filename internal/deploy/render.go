@@ -10,9 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
+
+	"github.com/OmniTrustILM/connector-standard/internal/redact"
 )
 
 // ErrHelmNotFound means the helm executable is not on PATH.
@@ -42,13 +45,15 @@ type chartFile struct {
 // default values, using the chart name as the release name when Helm allows it.
 // It works on a staged copy of the repository, so the repository
 // is never written to and local dependencies inside it resolve: when Chart.yaml
-// declares dependencies they are built in the copy first. A symlink that
-// resolves outside the repository, or a file:// dependency in Chart.yaml or
-// Chart.lock outside it, is refused.
+// declares dependencies they are built in the copy first, with the HTTP(S)
+// repositories they name registered in a Helm configuration of their own. A
+// file:// dependency in Chart.yaml or Chart.lock outside the repository, or a
+// symlink in the chart or a local dependency that resolves outside it, is
+// refused; such a symlink elsewhere in the repository is left out of the copy.
 func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error) {
 	helm, err := exec.LookPath("helm")
 	if err != nil {
-		return nil, ErrHelmNotFound
+		return nil, fmt.Errorf("%w: %w", ErrHelmNotFound, err)
 	}
 	root, err := RealPath(repoDir)
 	if err != nil {
@@ -68,8 +73,12 @@ func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error)
 	if !inside(stage, chartDir) {
 		return nil, fmt.Errorf("chart path %q is outside the repository", chartPath)
 	}
-	if err := stageRepository(root, stage); err != nil {
+	outsideLinks, err := stageRepository(root, stage)
+	if err != nil {
 		return nil, fmt.Errorf("stage the repository: %w", err)
+	}
+	if err := refuseOutsideLinks(stage, chartDir, outsideLinks); err != nil {
+		return nil, err
 	}
 	raw, err := os.ReadFile(filepath.Join(chartDir, "Chart.yaml"))
 	if err != nil {
@@ -79,15 +88,20 @@ func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error)
 	if err := yaml.Unmarshal(raw, &chart); err != nil {
 		return nil, fmt.Errorf("read Chart.yaml: %w", err)
 	}
-
-	if err := checkLocalDependencies(stage, chartDir, "Chart.yaml", chart.Dependencies); err != nil {
+	lock, err := readChartLock(chartDir)
+	if err != nil {
 		return nil, err
 	}
-	if err := checkChartLock(stage, chartDir); err != nil {
-		return nil, err
+	for _, deps := range []struct {
+		file string
+		list []dependency
+	}{{"Chart.yaml", chart.Dependencies}, {"Chart.lock", lock}} {
+		if err := checkLocalDependencies(stage, chartDir, deps.file, deps.list, outsideLinks); err != nil {
+			return nil, err
+		}
 	}
 	if len(chart.Dependencies) > 0 {
-		if _, err := runHelm(ctx, helm, "dependency", "build", chartDir); err != nil {
+		if err := buildDependencies(ctx, helm, chartDir, slices.Concat(chart.Dependencies, lock)); err != nil {
 			return nil, err
 		}
 	}
@@ -95,35 +109,83 @@ func RenderChart(ctx context.Context, repoDir, chartPath string) ([]byte, error)
 	if len(release) > maxReleaseName {
 		release = shortReleaseName
 	}
-	return runHelm(ctx, helm, "template", "--", release, chartDir)
+	return runHelm(ctx, helm, nil, "template", "--", release, chartDir)
 }
 
-// checkChartLock applies checkLocalDependencies to Chart.lock, which Helm
-// builds from when it is present.
-func checkChartLock(stage, chartDir string) error {
+// buildDependencies runs helm dependency build with a Helm repository
+// configuration that holds only the HTTP(S) repositories deps name, so the
+// result does not depend on the repositories the caller has registered.
+func buildDependencies(ctx context.Context, helm, chartDir string, deps []dependency) error {
+	home, err := os.MkdirTemp("", "connector-check-helm-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(home)
+	env := []string{
+		"HELM_REPOSITORY_CONFIG=" + filepath.Join(home, "repositories.yaml"),
+		"HELM_REPOSITORY_CACHE=" + filepath.Join(home, "cache"),
+	}
+	var urls []string
+	for _, dep := range deps {
+		isHTTP := strings.HasPrefix(dep.Repository, "https://") || strings.HasPrefix(dep.Repository, "http://")
+		if isHTTP && !slices.Contains(urls, dep.Repository) {
+			urls = append(urls, dep.Repository)
+		}
+	}
+	for i, url := range urls {
+		if _, err := runHelm(ctx, helm, env, "repo", "add", fmt.Sprintf("dependency-%d", i), url); err != nil {
+			return err
+		}
+	}
+	_, err = runHelm(ctx, helm, env, "dependency", "build", chartDir)
+	return err
+}
+
+// readChartLock returns the dependencies of Chart.lock, which Helm builds
+// from when it is present, and none when it is absent.
+func readChartLock(chartDir string) ([]dependency, error) {
 	raw, err := os.ReadFile(filepath.Join(chartDir, "Chart.lock"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return fmt.Errorf("read Chart.lock: %w", err)
+		return nil, fmt.Errorf("read Chart.lock: %w", err)
 	}
 	var lock struct {
 		Dependencies []dependency `yaml:"dependencies"`
 	}
 	if err := yaml.Unmarshal(raw, &lock); err != nil {
-		return fmt.Errorf("read Chart.lock: %w", err)
+		return nil, fmt.Errorf("read Chart.lock: %w", err)
 	}
-	return checkLocalDependencies(stage, chartDir, "Chart.lock", lock.Dependencies)
+	return lock.Dependencies, nil
 }
 
 // checkLocalDependencies refuses a file:// dependency, listed in file, that is
-// absolute or resolves outside the staged repository.
-func checkLocalDependencies(stage, chartDir, file string, deps []dependency) error {
+// absolute, resolves outside the staged repository, or holds a symlink that
+// resolves outside it.
+func checkLocalDependencies(stage, chartDir, file string, deps []dependency, outsideLinks []string) error {
 	for _, dep := range deps {
 		local, ok := strings.CutPrefix(dep.Repository, "file://")
-		if ok && (filepath.IsAbs(local) || !inside(stage, filepath.Join(chartDir, local))) {
+		if !ok {
+			continue
+		}
+		dir := filepath.Join(chartDir, local)
+		if filepath.IsAbs(local) || !inside(stage, dir) {
 			return fmt.Errorf("dependency %s in %s: %s is outside the repository", dep.Name, file, dep.Repository)
+		}
+		if err := refuseOutsideLinks(stage, dir, outsideLinks); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// refuseOutsideLinks reports the first of outsideLinks, paths relative to
+// stage, that lies in dir.
+func refuseOutsideLinks(stage, dir string, outsideLinks []string) error {
+	for _, rel := range outsideLinks {
+		if inside(dir, filepath.Join(stage, rel)) {
+			return fmt.Errorf("symlink %s resolves outside the repository", filepath.ToSlash(rel))
 		}
 	}
 	return nil
@@ -141,10 +203,12 @@ func RealPath(dir string) (string, error) {
 
 // stageRepository copies the tree under root into stage, without SkippedDirs
 // and without stage itself, which is inside root when TMPDIR is.
-// A symlink is recreated pointing at the staged copy of its target; one that
-// resolves outside root is refused, and a dangling one is left out.
-func stageRepository(root, stage string) error {
-	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+// A symlink is recreated pointing at the staged copy of its target; a dangling
+// one is left out, and so is one that resolves outside root, whose path
+// relative to root is returned.
+func stageRepository(root, stage string) ([]string, error) {
+	var outside []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -160,32 +224,38 @@ func stageRepository(root, stage string) error {
 			}
 			return os.Mkdir(target, 0o755)
 		case d.Type()&fs.ModeSymlink != 0:
-			return stageSymlink(root, stage, path, target)
+			isOutside, err := stageSymlink(root, stage, path, target)
+			if isOutside {
+				outside = append(outside, rel)
+			}
+			return err
 		case d.Type().IsRegular():
 			return copyFile(path, target)
 		}
 		return nil
 	})
+	return outside, err
 }
 
-func stageSymlink(root, stage, path, target string) error {
+// stageSymlink recreates the symlink at path in the stage, and reports true,
+// creating nothing, when it resolves outside root.
+func stageSymlink(root, stage, path, target string) (bool, error) {
 	resolved, err := filepath.EvalSymlinks(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !inside(root, resolved) {
-		rel, _ := filepath.Rel(root, path)
-		return fmt.Errorf("symlink %s resolves outside the repository", filepath.ToSlash(rel))
+		return true, nil
 	}
 	resolvedRel, _ := filepath.Rel(root, resolved)
 	link, err := filepath.Rel(filepath.Dir(target), filepath.Join(stage, resolvedRel))
 	if err != nil {
-		return err
+		return false, err
 	}
-	return os.Symlink(link, target)
+	return false, os.Symlink(link, target)
 }
 
 func copyFile(src, dst string) error {
@@ -215,12 +285,17 @@ func inside(dir, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func runHelm(ctx context.Context, helm string, args ...string) ([]byte, error) {
+// runHelm runs helm with env added to the environment. Its stderr, which
+// becomes part of the error, is stripped of URL credentials and query values.
+func runHelm(ctx context.Context, helm string, env []string, args ...string) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, helm, args...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("helm %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("helm %s: %w: %s", args[0], err, redact.Text(strings.TrimSpace(stderr.String())))
 	}
 	return stdout.Bytes(), nil
 }

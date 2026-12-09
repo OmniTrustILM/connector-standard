@@ -110,10 +110,45 @@ func TestProbeV2ClientErrorAfterV1IsError(t *testing.T) {
 }
 
 func TestProbeOversizedBodyIsError(t *testing.T) {
-	big := []byte("[" + strings.Repeat(" ", maxBody) + "]")
-	srv := serve(t, body(big), status(404, nil))
-	if _, _, _, err := Probe(context.Background(), srv.URL, srv.Client()); err == nil {
-		t.Fatal("no error")
+	valid := `[{"functionGroupCode":"g","kinds":["K"]}]`
+	atLimit := []byte(valid + strings.Repeat(" ", maxBody-len(valid)))
+	srv := serve(t, body(atLimit), status(404, nil))
+	if _, _, _, err := Probe(context.Background(), srv.URL, srv.Client()); err != nil {
+		t.Fatalf("a body at the limit: %v", err)
+	}
+	srv = serve(t, body(append(atLimit, ' ')), status(404, nil))
+	if _, _, _, err := Probe(context.Background(), srv.URL, srv.Client()); err == nil || !strings.Contains(err.Error(), "body larger than") {
+		t.Fatalf("want the size error, got %v", err)
+	}
+}
+
+type deadlineRecorder struct{ missing bool }
+
+func (r *deadlineRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	if _, ok := req.Context().Deadline(); !ok {
+		r.missing = true
+	}
+	return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody, Request: req}, nil
+}
+
+func TestProbeRequestsCarryADeadline(t *testing.T) {
+	rec := &deadlineRecorder{}
+	_, _, _, _ = Probe(context.Background(), "http://connector.invalid", &http.Client{Transport: rec})
+	if rec.missing {
+		t.Error("a request was sent without a deadline")
+	}
+}
+
+func TestProbeErrorsHideURLCredentialsAndQuery(t *testing.T) {
+	srv := serve(t, status(403, nil), status(404, nil))
+	u := strings.Replace(srv.URL, "http://", "http://user:s3cr3t@", 1)
+	_, _, _, err := Probe(context.Background(), u, srv.Client())
+	if err == nil || strings.Contains(err.Error(), "s3cr3t") || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("got %v", err)
+	}
+	_, _, _, err = Probe(context.Background(), "http://user:s3cr3t@127.0.0.1:1/?token=t0ken", nil)
+	if err == nil || strings.Contains(err.Error(), "s3cr3t") || strings.Contains(err.Error(), "t0ken") {
+		t.Fatalf("transport error: got %v", err)
 	}
 }
 

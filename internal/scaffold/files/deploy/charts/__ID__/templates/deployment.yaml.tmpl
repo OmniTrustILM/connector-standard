@@ -17,12 +17,13 @@ spec:
         {{- include "connector.podLabels" . | nindent 8 }}
       {{- with (merge (deepCopy (.Values.podAnnotations | default dict)) (.Values.commonAnnotations | default dict)) }}
       annotations:
-        {{- toYaml . | nindent 8 }}
+        {{- include "connector.stringMap" . | trim | nindent 8 }}
       {{- end }}
     spec:
       {{- with .Values.serviceAccountName }}
       serviceAccountName: {{ . | quote }}
       {{- end }}
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -35,13 +36,13 @@ spec:
       {{- end }}
       containers:
         - name: {{ .Chart.Name | quote }}
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: "{{ .Values.image.repository }}:{{ include "connector.imageTag" . }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           ports:
             - name: http
-              containerPort: {{ .Values.containerPort }}
+              containerPort: {{ include "connector.port" (dict "name" "containerPort" "value" .Values.containerPort) }}
               protocol: TCP
           {{- with .Values.env }}
           env:
@@ -56,6 +57,10 @@ spec:
             - secretRef:
                 name: {{ . | quote }}
             {{- end }}
+          {{- end }}
+          {{- with .Values.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
           {{- end }}
           livenessProbe:
             {{- toYaml .Values.livenessProbe | nindent 12 }}

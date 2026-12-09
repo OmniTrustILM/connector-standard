@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
+	"github.com/OmniTrustILM/connector-standard/internal/redact"
 )
 
 const (
@@ -68,16 +70,18 @@ func Probe(ctx context.Context, baseURL string, client *http.Client) (descriptor
 }
 
 // fetch returns the body of a 200 answer, nil for a 404 and an error otherwise.
-func fetch(ctx context.Context, client *http.Client, url string) ([]byte, error) {
+// Errors name the URL without its credentials and query.
+func fetch(ctx context.Context, client *http.Client, rawURL string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	shown := redact.URL(rawURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("GET %s: %w", url, err)
+		return nil, fmt.Errorf("GET %s: %w", shown, withoutURL(err))
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("GET %s: %w", url, err)
+		return nil, fmt.Errorf("GET %s: %w", shown, withoutURL(err))
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
@@ -85,16 +89,25 @@ func fetch(ctx context.Context, client *http.Client, url string) ([]byte, error)
 		return nil, nil
 	case http.StatusOK:
 	default:
-		return nil, &statusError{url: url, code: resp.StatusCode}
+		return nil, &statusError{url: shown, code: resp.StatusCode}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
-		return nil, fmt.Errorf("GET %s: %w", url, err)
+		return nil, fmt.Errorf("GET %s: %w", shown, err)
 	}
 	if len(body) > maxBody {
-		return nil, fmt.Errorf("GET %s: body larger than %d bytes", url, maxBody)
+		return nil, fmt.Errorf("GET %s: body larger than %d bytes", shown, maxBody)
 	}
 	return body, nil
+}
+
+// withoutURL returns the cause of a *url.Error, whose message repeats the URL.
+func withoutURL(err error) error {
+	var uerr *url.Error
+	if errors.As(err, &uerr) {
+		return uerr.Err
+	}
+	return err
 }
 
 // statusError is an answer with a status other than 200 and 404.

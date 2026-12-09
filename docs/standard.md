@@ -2,7 +2,7 @@
 
 This page describes what a connector repository holds and how to describe the connector in `connector.yaml`. `connector-check` checks the parts of it that can be verified from the repository, and [rules.md](rules.md) lists every check with its id. Text marked "Not checked by connector-check" is guidance the tool does not verify; it is still part of the standard.
 
-This page covers how a connector repository is packaged and described, not how to write the connector. The API a connector implements is in the [API reference](https://api.otilm.com/). Its definitions and common objects are in the [interfaces](https://github.com/OmniTrustILM/interfaces) library for Java, and the [Go SDK](https://github.com/OmniTrustILM/go-sdk) provides them for Go. Platform concepts and the published connector pages are on the [documentation site](https://docs.otilm.com/).
+This page covers how a connector repository is packaged and described, not how to write the connector. The API a connector implements is in the [API reference](https://api.otilm.com/). Its definitions and common objects are in the [interfaces](https://github.com/OmniTrustILM/interfaces) library for Java, and the [Go SDK](https://github.com/OmniTrustILM/go-sdk) provides them for Go. Platform concepts are on the [documentation site](https://docs.otilm.com/).
 
 Checked at the repository layout: LAYOUT-001 and LAYOUT-002 (single root `connector.yaml`, `README.md`, `Dockerfile` for Kubernetes). The source layout and the CI configuration are not checked.
 
@@ -18,8 +18,17 @@ It writes the descriptor, the README, a `Dockerfile`, the three documentation pa
 
 1. Replace every `<placeholder>` and review the defaults.
 2. Write the connector, make the `Dockerfile` build its image, and run the image.
-3. Write the capabilities from the running connector with `connector-check project --url <base url> --write /repo`.
-4. Check the repository with `connector-check check /repo`.
+3. Write the capabilities from the running connector into `connector.yaml`. The probe runs in the container, so give it a URL the container can reach, for example `http://host.docker.internal:8080` for a connector published on port 8080 of the host (on Linux, add `--add-host=host.docker.internal:host-gateway`):
+
+   ```sh
+   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" hub.omnitrustregistry.com/ilm/connector-check project --url <base url> --write /repo
+   ```
+
+4. Check the repository:
+
+   ```sh
+   docker run --rm -v "$PWD:/repo:ro" hub.omnitrustregistry.com/ilm/connector-check check /repo
+   ```
 
 ## Repository layout
 
@@ -28,7 +37,7 @@ It writes the descriptor, the README, a `Dockerfile`, the three documentation pa
 ├── connector.yaml                 # the descriptor, single source of truth
 ├── README.md                      # what it is, build, run, link to docs
 ├── docs/
-│   └── site/                      # published on the documentation site
+│   └── site/                      # the connector's documentation pages
 │       ├── overview.md            # required (a file, or a folder with index.md)
 │       ├── deployment.md          # required
 │       ├── integration-guide.md   # required
@@ -220,7 +229,7 @@ What the connector needs to run, so the sizing calculator can include it. State 
 
 Rules: `highAvailability` is null or at least 2 and at least `minimum`. A connector that must not run more than one replica (`operations.multipleReplicas: false`) has `minimum` of at most 1 and `highAvailability: null`; say in `notes` how availability is reached instead. `host` and `containers` exclude each other. All quantities are non-negative Kubernetes quantities (`100m`, `256Mi`, `1Gi`).
 
-Where the chart or the operator manifest sets requests or limits for a container, they must equal the sizing figures for that container. Where they set none, the figures are information only.
+How the requests and limits of the chart and the operator manifest are compared with these figures is stated in [DEPLOY-004](rules.md#deploy-004).
 
 ### `spec.docs` (required)
 
@@ -273,11 +282,11 @@ A connector release ships its Helm chart and its operator manifest together. The
 - `deploy/operator/<id>.connector.yaml` is a `Connector` resource of `otilm.com/v1alpha1` with the same defaults as the chart, using the declared image repository and service port. Prerequisites that are not part of it, such as a ConfigMap or a volume claim, are named in the descriptor and the docs.
 - The connector container is the main container (not one under `initContainers`) named like `metadata.id`, else like the chart, else the first.
 
-Every connector deployment makes these configurable, in the chart values and in the `Connector` resource:
+Every connector deployment makes these configurable, in the chart values and, as far as the `Connector` resource offers them, in the operator manifest:
 
 | Area | Must be configurable |
 |---|---|
-| Labels and annotations | Extra labels and annotations on every resource the deployment creates, plus the standard `app.kubernetes.io/*` labels and `otilm.com/connector` and `otilm.com/installation` |
+| Labels and annotations | In the chart: extra labels and annotations on every resource it creates, plus the standard `app.kubernetes.io/*` labels and `otilm.com/connector` and `otilm.com/installation`. In the operator manifest: pod labels and annotations; the operator sets the labels of the resources it creates |
 | Pod | Security context for pod and container, resources, node selector, tolerations, affinity, service account, image pull secrets |
 | Extension | Additional volumes and mounts, init containers, sidecars, extra environment variables, secret and config map references |
 | Health | Probes with overridable paths and timings |
@@ -288,7 +297,7 @@ Document what a chart cannot do that the operator does, such as rolling pods whe
 
 ## Documentation
 
-Checked by connector-check: DOCS-001 (the three required pages exist). Not checked by connector-check: the content of the pages, the generated markers and the rule on internal material.
+Checked by connector-check: DOCS-001 (the three required pages exist). Not checked by connector-check: the content of the pages and the rule on internal material.
 
 Write the documentation in the directory named by `spec.docs.path`, `docs/site` by convention. Three pages are required, each as a file or as a folder with `index.md`; further pages and folders are free.
 
@@ -298,7 +307,7 @@ Write the documentation in the directory named by `spec.docs.path`, `docs/site` 
 | `deployment` | Operator, Helm, configuration, upgrade notes |
 | `integration-guide` | The target system, platform configuration, verification, troubleshooting |
 
-The documentation site generates a header for the overview page and fills tables where a page carries a marker: `<!-- ilm:parameters -->`, `<!-- ilm:compatibility -->`, `<!-- ilm:sizing -->` and `<!-- ilm:changelog -->`. Write the prose; leave the tables to the generator, which reads the same descriptor.
+The documentation site does not import connector pages yet. Write each page completely, title and tables included: the parameters, compatibility and sizing that the descriptor declares belong in the deployment and overview pages.
 
 Do not put QA use cases, test scenarios or videos in the documentation; they are internal material.
 
@@ -321,20 +330,25 @@ The image has no shell. It runs as a container with the repository mounted, not 
 GitHub Actions:
 
 ```yaml
-- uses: actions/checkout@v7
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 - uses: docker://hub.omnitrustregistry.com/ilm/connector-check:1.0.0
   with:
     args: check --rules 1.0.0 .
 ```
 
-GitLab CI, or any CI with access to a Docker daemon that can see the project directory:
+GitLab CI with Docker-in-Docker over TLS. The runner uses the Docker executor with `privileged = true` and mounts `/certs/client` as a volume, so the job and the `docker:dind` service share the client certificates; the project directory is shared with the service as well:
 
 ```yaml
 connector-check:
   image: docker:29
   services: [docker:29-dind]
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: "/certs/client"
   script:
-    - docker run --rm -v "$CI_PROJECT_DIR:/repo" hub.omnitrustregistry.com/ilm/connector-check:1.0.0 check --rules 1.0.0 /repo
+    - docker run --rm -v "$CI_PROJECT_DIR:/repo:ro" hub.omnitrustregistry.com/ilm/connector-check:1.0.0 check --rules 1.0.0 /repo
 ```
 
 Any other CI or a plain shell:

@@ -12,9 +12,9 @@ import (
 	"github.com/OmniTrustILM/connector-standard/schema"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
+	"go.yaml.in/yaml/v3"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
-	"gopkg.in/yaml.v3"
 )
 
 var messagePrinter = message.NewPrinter(language.English)
@@ -67,8 +67,9 @@ var compiled = sync.OnceValues(func() (*jsonschema.Schema, error) {
 	return c.Compile(schemaURL)
 })
 
-// ValidateSchema checks raw against the v1 descriptor schema. The error is
-// returned only when raw cannot be read as YAML.
+// ValidateSchema checks raw against the v1 descriptor schema. The violations
+// are the places where raw breaks the schema; the error means the check could
+// not run.
 func ValidateSchema(raw []byte) ([]Violation, error) {
 	instance, err := toJSONValue(raw)
 	if err != nil {
@@ -125,5 +126,18 @@ func describe(e *jsonschema.ValidationError) string {
 }
 
 func pointer(location []string, extra ...string) string {
-	return "/" + strings.Join(append(append([]string{}, location...), extra...), "/")
+	return Pointer(append(append([]string{}, location...), extra...)...)
+}
+
+var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
+
+// Pointer returns the JSON pointer (RFC 6901) to the field the tokens name,
+// escaping "~" and "/" inside each token.
+func Pointer(tokens ...string) string {
+	var b strings.Builder
+	for _, t := range tokens {
+		b.WriteByte('/')
+		b.WriteString(pointerEscaper.Replace(t))
+	}
+	return b.String()
 }

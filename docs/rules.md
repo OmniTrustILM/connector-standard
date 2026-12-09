@@ -1,8 +1,8 @@
 # Rules
 
-`connector-check` applies the rules below. A rule has an id, the rules version that introduced it (`since`), and a severity: every rule reports an error unless this page says it reports a warning. `connector-check check --rules <version>` runs the rules introduced up to that version; `connector-check rules` lists them.
+`connector-check` applies the rules below. A rule has an id, the rules version that introduced it (`since`), and a severity: every rule reports an error unless this page says it reports a warning. `connector-check check --rules <version>` runs the rules introduced up to that version, which must lie between 1.0.0, the first rules version, and the latest; `connector-check rules` lists them.
 
-Every finding names the rule and, where it concerns a descriptor field, a JSON pointer into `connector.yaml`.
+Every finding names the rule and, where it concerns a descriptor field, a JSON pointer (RFC 6901) into `connector.yaml`; a `/` or `~` inside a key is escaped as `~1` or `~0`.
 
 ## LAYOUT-001
 
@@ -32,7 +32,7 @@ Since: 1.0.0
 
 Since: 1.0.0
 
-**Checks.** `connector.yaml` is valid YAML holding exactly one document, and validates against the descriptor schema (`schema/connector.v1.schema.json`): required fields are present, values have the right type, enumerations hold a listed value, and `deployment` declares `kubernetes`, `external` or both. An empty file is a finding. A descriptor that passes the schema but whose known fields do not read as their types is a finding too. The schema allows unknown fields, so a descriptor written for a newer format still validates.
+**Checks.** `connector.yaml` is valid YAML holding exactly one document, and validates against the descriptor schema (`schema/connector.v1.schema.json`): required fields are present, values have the right type, enumerations hold a listed value, and `deployment` declares `kubernetes`, `external` or both. An empty file is a finding. A descriptor that passes the schema but whose known fields do not read as their types is a finding too.
 
 **Fix.** Read the finding's path and message and correct that field. The other descriptor rules report nothing while this one fails, so fix it first.
 
@@ -64,7 +64,7 @@ Since: 1.0.0
 
 Since: 1.0.0
 
-**Checks.** When `metadata.icon` is set, the file is a regular file inside the repository, is an `.svg` or `.png`, is at most 65536 bytes, and is square with a positive size. A PNG must decode; the SVG must have a `svg` root, a `viewBox` (or numeric `width` and `height`) that is square, no `script`, `foreignObject`, `iframe`, `object` or `embed` element, no event attribute (`onclick` and the like), no entity declaration, no DOCTYPE naming an external DTD (`SYSTEM` or `PUBLIC`), no `xml-stylesheet` processing instruction, no `href` or `src` other than a `#` fragment (also as the value an animation sets on `href`), no `@import` in `<style>` elements and `style` attributes, and no `url()` or `image-set()` target other than a `#` fragment in styles or attribute values. CSS escapes are decoded before these checks.
+**Checks.** When `metadata.icon` is set, the file is a regular file inside the repository, is an `.svg` or `.png`, is at most 65536 bytes, and is square with a positive size. A PNG is at most 2048 pixels per side and must decode in full; the SVG must have a `svg` root, a `viewBox` (or numeric `width` and `height`) that is square, no `script`, `foreignObject`, `iframe`, `object` or `embed` element, no event attribute (`onclick` and the like), no entity declaration, no DOCTYPE naming an external DTD (`SYSTEM` or `PUBLIC`), no `xml-stylesheet` processing instruction, no `href` or `src` other than a `#` fragment (also as the value an animation sets on `href`), no `@import` in `<style>` elements and `style` attributes, and no `url()` or `image-set()` target other than a `#` fragment in styles or attribute values. CSS escapes are decoded before these checks.
 
 **Fix.** Provide a square image of at most 64 KB. Remove scripts, event attributes, stylesheets and external references from an SVG; embed what it needs.
 
@@ -78,8 +78,8 @@ Since: 1.0.0
 - With `operations.multipleReplicas: false`, `replicas.minimum` is at most 1 and `highAvailability` is null.
 - `host` and `containers` are not both set.
 - `database` is set only when `requirements.database` is true.
-- Container names are distinct.
-- Every quantity (requests, limits, storage, database, host) is a Kubernetes quantity such as `100m`, `256Mi` or `1Gi`, and is not negative.
+- Container names are distinct; `connector` and `metadata.id` both name the connector container, so they count as the same name.
+- Every quantity that is present (requests, limits, storage, database, host), an empty one included, is a Kubernetes quantity such as `100m`, `256Mi` or `1Gi`, and is not negative.
 
 The rule reports nothing when `spec.sizing` is absent.
 
@@ -97,7 +97,7 @@ Since: 1.0.0
 
 Since: 1.0.0
 
-**Checks.** `spec.deployment.kubernetes.operator.manifest` is a readable `Connector` resource of `otilm.com/v1alpha1` inside the repository, whose image repository equals `deployment.kubernetes.image` and whose service port equals `port`. The rule is skipped when the descriptor declares no operator manifest.
+**Checks.** `spec.deployment.kubernetes.operator.manifest` is a readable `Connector` resource of `otilm.com/v1alpha1` inside the repository, whose image repository equals `deployment.kubernetes.image` and whose service port equals `port`. Every YAML document in the file must parse; the first is the `Connector`. The image repository is the non-empty `spec.image` `registry`, `repository` and `name` joined with `/`, as the operator builds it, and a `spec.service` without `port` has the operator's default port, 8080. The rule is skipped when the descriptor declares no operator manifest.
 
 **Fix.** Make the manifest and the descriptor agree on the image repository (without tag or digest) and on the port, and keep the manifest a `Connector` of `otilm.com/v1alpha1`.
 
@@ -105,15 +105,15 @@ Since: 1.0.0
 
 Since: 1.0.0
 
-**Checks.** The chart, rendered with `helm template`, has a connector container that uses the declared image repository and exposes the declared port. The connector container is the main container (not one under `initContainers`) named like `metadata.id`, else like the chart, else the first. A chart that `helm` cannot render is a finding of this rule too; a chart that declares dependencies is built with `helm dependency build` first. The chart is rendered in a temporary copy of the repository (without `.git`, `node_modules` and `vendor`) at the same relative path, so a `file://` dependency on another chart in the repository resolves. A `file://` dependency outside the repository, or a symlink in the repository that resolves outside it, is a finding. The rule is skipped when the descriptor declares no chart, or when you pass `--no-render`.
+**Checks.** The chart, rendered with `helm template`, has a connector container that uses the declared image repository and exposes the declared port. The connector container is the main container (not one under `initContainers`) named like `metadata.id`, else like the chart, else the first. A chart that `helm` cannot render is a finding of this rule too; a chart that declares dependencies is built with `helm dependency build` first, with the HTTP(S) repositories its dependencies name registered in a Helm configuration of their own, so the repositories configured on the machine do not change the result. The chart is rendered in a temporary copy of the repository (without `.git`, `node_modules` and `vendor`) at the same relative path, so a `file://` dependency on another chart in the repository resolves. A `file://` dependency outside the repository, or a symlink in the chart or in a `file://` dependency that resolves outside the repository, is a finding; such a symlink elsewhere in the repository, for example in a virtual environment, is left out of the copy. Helm's error output is reported without URL credentials and query values. The rule is skipped when the descriptor declares no chart, or when you pass `--no-render`.
 
-**Fix.** Make the chart's default values render a workload whose connector container uses `deployment.kubernetes.image` and the declared port. If the chart does not render, run `helm template` on it and fix the error it reports. Keep local dependencies and symlinks inside the repository.
+**Fix.** Make the chart's default values render a workload whose connector container uses `deployment.kubernetes.image` and the declared port. If the chart does not render, run `helm template` on it and fix the error it reports. Keep local dependencies, and the symlinks in the chart and its local dependencies, inside the repository.
 
 ## DEPLOY-004
 
 Since: 1.0.0
 
-**Checks.** Where the chart or the operator manifest sets requests or limits for a container, they equal the quantities `spec.sizing.containers` declares for that container. Only quantities that both sides set are compared: a chart or manifest that sets nothing is accepted, and so is a quantity sizing does not declare. The sizing container named `connector`, or like `metadata.id`, stands for the connector container; other containers match by name in the chart, init containers and native sidecars under `initContainers` included. The operator manifest is compared only for the connector container; the chart is compared for every sized container.
+**Checks.** Where the chart or the operator manifest sets requests or limits for a container, they equal the quantities `spec.sizing.containers` declares for that container. Only quantities that both sides set are compared: a chart or manifest that sets nothing is accepted, and so is a quantity sizing does not declare. The sizing container named `connector`, or like `metadata.id`, stands for the connector container. Other sizing containers match by name among the containers of the connector container's pod, init containers and native sidecars under `initContainers` included; containers of other workloads the chart renders are not compared. The operator manifest is compared only for the connector container.
 
 **Fix.** Change the chart values, the manifest or the sizing block so that the numbers match, or remove the value from the chart or manifest.
 

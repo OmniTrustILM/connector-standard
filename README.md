@@ -52,4 +52,4 @@ go test -tags integration ./...   # needs helm on PATH
 docker build -t connector-check:dev .
 ```
 
-The image builds with Docker BuildKit and pins `helm` v4.3.3 by checksum for `linux/amd64` and `linux/arm64`.
+The image builds with Docker BuildKit for `linux/amd64` and `linux/arm64`, and builds `helm` v4.3.3 from its pinned release commit.

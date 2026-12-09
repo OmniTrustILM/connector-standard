@@ -228,4 +228,23 @@ func TestMalformedBodyIsAnError(t *testing.T) {
 			t.Errorf("FromV2(%q): no error", b)
 		}
 	}
+	for b, want := range map[string]string{
+		`{"connector":{"id":"x"},"interfaces":[{"version":"v1"}]}`:            "interface 0 has no code",
+		`{"connector":{"id":"x"},"interfaces":[{"code":"a"}]}`:                "interface 0 (a) has no version",
+		`{"connector":{"id":"x"},"interfaces":[{"code":"a","version":null}]}`: "interface 0 (a) has no version",
+		`{"connector":{"id":"x"}}`:                                            "interfaces is missing",
+		`{"connector":{"id":"x"},"interfaces":null}`:                          "interfaces is missing",
+	} {
+		if _, _, err := FromV2([]byte(b)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("FromV2(%s): got %v, want %q", b, err, want)
+		}
+	}
+}
+
+func TestDiffKeepsCodeAndVersionApart(t *testing.T) {
+	declared := descriptor.Capabilities{V2: &descriptor.V2{Interfaces: []descriptor.Interface{{Code: "acme", Version: "health v2"}}}}
+	observed := descriptor.Capabilities{V2: &descriptor.V2{Interfaces: []descriptor.Interface{{Code: "acme health", Version: "v2"}}}}
+	if d := Diff(declared, observed); len(d) != 2 {
+		t.Fatalf("want both interfaces reported, got %v", d)
+	}
 }

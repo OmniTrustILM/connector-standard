@@ -7,15 +7,22 @@ spec:
   podSelector:
     matchLabels:
       {{- include "connector.selectorLabels" . | nindent 6 }}
-  policyTypes: [Ingress, Egress]
+  {{- $restrictEgress := kindIs "slice" .Values.networkPolicy.egress }}
+  policyTypes:
+    - Ingress
+    {{- if $restrictEgress }}
+    - Egress
+    {{- end }}
   ingress:
     - ports:
-        - port: {{ .Values.containerPort }}
+        - port: {{ include "connector.port" (dict "name" "containerPort" "value" .Values.containerPort) }}
           protocol: TCP
       {{- with .Values.networkPolicy.ingressFrom }}
       from:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+  {{- if $restrictEgress }}
   egress:
     {{- toYaml .Values.networkPolicy.egress | nindent 4 }}
+  {{- end }}
 {{- end }}

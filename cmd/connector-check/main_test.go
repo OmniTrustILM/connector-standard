@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -91,7 +92,7 @@ func TestCheckWarningsOnlyExitZero(t *testing.T) {
 }
 
 func TestCheckUnknownRulesVersionExitsTwo(t *testing.T) {
-	for _, v := range []string{"9.9.9", "not-a-version"} {
+	for _, v := range []string{"9.9.9", "not-a-version", "0.9.0", "1.0.0-rc.1"} {
 		code, _, errOut := runCmd(t, "check", "--rules", v, "--no-render", minimalRepo)
 		if code != 2 || errOut == "" {
 			t.Fatalf("%s: exit %d, stderr %q", v, code, errOut)
@@ -133,8 +134,39 @@ func TestCheckJSONIsParseable(t *testing.T) {
 func TestCheckURLRunsProjectionRules(t *testing.T) {
 	srv := infoServer(t, "example-v2-connector-v2.json")
 	code, out, _ := runCmd(t, "check", "--no-render", "--url", srv.URL, minimalRepo)
-	if code != 1 || !strings.Contains(out, "PROJ-00") {
+	if code != 1 || !strings.Contains(out, "PROJ-001") || !strings.Contains(out, "PROJ-002") {
 		t.Fatalf("exit %d, output: %s", code, out)
+	}
+}
+
+func TestProbeFailureHidesURLCredentials(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close()
+	u := strings.Replace(srv.URL, "http://", "http://user:s3cr3t@", 1)
+	for _, args := range [][]string{{"check", "--no-render", "--url", u, minimalRepo}, {"project", "--url", u}} {
+		code, _, errOut := runCmd(t, args...)
+		if code != 2 || strings.Contains(errOut, "s3cr3t") || !strings.Contains(errOut, "REDACTED@") {
+			t.Fatalf("%s: exit %d, stderr %q", args[0], code, errOut)
+		}
+	}
+}
+
+func TestRenderChartCancelledIsAToolError(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "helm"), []byte("#!/bin/sh\nsleep 5\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	dir := chartRepo(t)
+	raw, err := os.ReadFile(filepath.Join(dir, "connector.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, finding, err := renderChart(ctx, dir, raw)
+	if finding != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("finding %v, err %v", finding, err)
 	}
 }
 
@@ -147,7 +179,9 @@ func TestCheckURLProbeFailureExitsTwo(t *testing.T) {
 	}
 }
 
-func TestCheckRenderWithoutHelmExitsTwo(t *testing.T) {
+// chartRepo returns a copy of the minimal repository that declares a chart.
+func chartRepo(t *testing.T) string {
+	t.Helper()
 	dir := copyRepo(t, minimalRepo)
 	path := filepath.Join(dir, "connector.yaml")
 	raw, _ := os.ReadFile(path)
@@ -156,10 +190,18 @@ func TestCheckRenderWithoutHelmExitsTwo(t *testing.T) {
 	if err := os.CopyFS(filepath.Join(dir, "chart"), os.DirFS("../../testdata/charts/minimal")); err != nil {
 		t.Fatal(err)
 	}
+	return dir
+}
+
+func TestCheckRenderWithoutHelmExitsTwo(t *testing.T) {
+	dir := chartRepo(t)
 	t.Setenv("PATH", t.TempDir())
 	code, _, errOut := runCmd(t, "check", dir)
 	if code != 2 || !strings.Contains(errOut, "helm") {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if code, out, errOut := runCmd(t, "check", "--no-render", dir); code != 0 {
+		t.Fatalf("--no-render: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
 	}
 }
 

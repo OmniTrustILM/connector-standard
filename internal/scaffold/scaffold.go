@@ -81,8 +81,7 @@ func Write(dir string, p Params) ([]string, error) {
 	}
 	err = writeRooted(dir, paths, rendered)
 	if err != nil {
-		removeDirs(createdDirs)
-		return nil, err
+		return nil, errors.Join(err, removeDirs(createdDirs))
 	}
 	return paths, nil
 }
@@ -118,8 +117,7 @@ func writeRooted(dir string, paths []string, rendered map[string][]byte) error {
 	w := &rootWriter{root: root}
 	for _, rel := range paths {
 		if err := w.write(rel, rendered[rel]); err != nil {
-			w.rollback()
-			return err
+			return errors.Join(err, w.rollback())
 		}
 	}
 	return nil
@@ -191,10 +189,16 @@ func (w *rootWriter) mkdirs(rel string) error {
 	return err
 }
 
-func (w *rootWriter) rollback() {
+// rollback removes what the writer created and reports every path it could
+// not remove.
+func (w *rootWriter) rollback() error {
+	var errs []error
 	for _, rel := range slices.Backward(w.created) {
-		w.root.Remove(filepath.FromSlash(rel))
+		if err := w.root.Remove(filepath.FromSlash(rel)); err != nil {
+			errs = append(errs, fmt.Errorf("clean up %s: %w", rel, err))
+		}
 	}
+	return errors.Join(errs...)
 }
 
 // makeDir creates dir and its missing parents, and returns the directories it
@@ -217,18 +221,23 @@ func makeDir(dir string) ([]string, error) {
 	var created []string
 	for _, d := range slices.Backward(missing) {
 		if err := os.Mkdir(d, dirPerm); err != nil {
-			removeDirs(created)
-			return nil, err
+			return nil, errors.Join(err, removeDirs(created))
 		}
 		created = append(created, d)
 	}
 	return created, nil
 }
 
-func removeDirs(dirs []string) {
+// removeDirs removes dirs, innermost first, and reports every directory it
+// could not remove.
+func removeDirs(dirs []string) error {
+	var errs []error
 	for _, d := range slices.Backward(dirs) {
-		os.Remove(d)
+		if err := os.Remove(d); err != nil {
+			errs = append(errs, fmt.Errorf("clean up %s: %w", d, err))
+		}
 	}
+	return errors.Join(errs...)
 }
 
 // render returns the content of every file by its path relative to the repository.

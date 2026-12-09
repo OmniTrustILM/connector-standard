@@ -4,14 +4,17 @@ package scaffold
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // renderChart writes a skeleton and renders its chart with helm and the given --set values.
@@ -36,17 +39,31 @@ func renderChart(t *testing.T, set ...string) (map[string]map[string]any, error)
 		return nil, &helmError{stderr.String()}
 	}
 	docs := map[string]map[string]any{}
-	dec := yaml.NewDecoder(&stdout)
-	for {
-		var doc map[string]any
-		if err := dec.Decode(&doc); err != nil {
-			break
-		}
-		if doc != nil {
-			docs[doc["kind"].(string)] = doc
-		}
+	for _, doc := range decodeDocs(t, stdout.Bytes()) {
+		docs[doc["kind"].(string)] = doc
 	}
 	return docs, nil
+}
+
+// decodeDocs returns the non-empty documents of a YAML stream and fails the
+// test on any decode error other than the end of the stream.
+func decodeDocs(t *testing.T, stream []byte) []map[string]any {
+	t.Helper()
+	var docs []map[string]any
+	dec := yaml.NewDecoder(bytes.NewReader(stream))
+	for {
+		var doc map[string]any
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return docs
+		}
+		if err != nil {
+			t.Fatalf("decode the rendered chart: %v", err)
+		}
+		if doc != nil {
+			docs = append(docs, doc)
+		}
+	}
 }
 
 type helmError struct{ stderr string }
@@ -136,15 +153,14 @@ func TestChartLabelForLongChartVersionIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var d map[string]any
-	for dec := yaml.NewDecoder(bytes.NewReader(out)); dec.Decode(&d) == nil; d = nil {
+	var got any
+	for _, d := range decodeDocs(t, out) {
 		if d["kind"] == "Deployment" {
-			break
+			got = dig(d, "metadata", "labels", "helm.sh/chart")
 		}
 	}
-	got, _ := dig(d, "metadata", "labels", "helm.sh/chart").(string)
-	if len(got) > 63 || !labelValue.MatchString(got) {
-		t.Errorf("helm.sh/chart=%q is not a valid label value", got)
+	if want := "acme-ca-connector-1.0.0-" + strings.Repeat("a", 38); got != want {
+		t.Errorf("helm.sh/chart=%v, want %q", got, want)
 	}
 }
 
@@ -191,7 +207,87 @@ func TestChartExistingSecretIsOnlyReferenced(t *testing.T) {
 	if len(envFrom) != 1 || dig(envFrom[0], "secretRef", "name") != "connector-secret" {
 		t.Errorf("envFrom %v", envFrom)
 	}
-	if _, ok := mustRender(t)["Secret"]; ok {
+	if _, ok := mustRender(t, "existingSecret=connector-secret")["Secret"]; ok {
 		t.Error("the chart creates a Secret")
+	}
+}
+
+func TestChartNumericImageTag(t *testing.T) {
+	for _, tag := range []string{"123", "0"} {
+		d := mustRender(t, "image.tag="+tag)["Deployment"]
+		containers := dig(d, "spec", "template", "spec", "containers").([]any)
+		if img := dig(containers[0], "image"); img != "registry.example.com/acme-ca-connector:"+tag {
+			t.Errorf("tag %s: image %v", tag, img)
+		}
+		if v := dig(d, "metadata", "labels", "app.kubernetes.io/version"); v != tag {
+			t.Errorf("tag %s: version label %v", tag, v)
+		}
+	}
+}
+
+func TestChartMetadataValuesAreStrings(t *testing.T) {
+	docs := mustRender(t, "podLabels.build=123", "commonLabels.tier=1", "commonAnnotations.example=true", "podAnnotations.count=2")
+	for _, m := range []any{
+		dig(docs["Deployment"], "metadata", "labels"),
+		dig(docs["Deployment"], "metadata", "annotations"),
+		dig(docs["Deployment"], "spec", "template", "metadata", "labels"),
+		dig(docs["Deployment"], "spec", "template", "metadata", "annotations"),
+		dig(docs["Service"], "metadata", "labels"),
+		dig(docs["Service"], "metadata", "annotations"),
+	} {
+		for k, v := range m.(map[string]any) {
+			if _, ok := v.(string); !ok {
+				t.Errorf("%s=%v (%T) is not a string", k, v, v)
+			}
+		}
+	}
+}
+
+func TestChartRefusesPortsWithALeadingZero(t *testing.T) {
+	for _, set := range []string{"service.port=01234", "containerPort=08080"} {
+		name := strings.SplitN(set, "=", 2)[0]
+		if _, err := renderChart(t, set); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: got %v", set, err)
+		}
+	}
+	d := mustRender(t, "service.port=9000", "containerPort=9090")
+	ports := dig(d["Service"], "spec", "ports").([]any)
+	if dig(ports[0], "port") != 9000 {
+		t.Errorf("service ports %v", ports)
+	}
+}
+
+func TestChartServiceAccountTokenIsNotMountedByDefault(t *testing.T) {
+	if got := dig(mustRender(t)["Deployment"], "spec", "template", "spec", "automountServiceAccountToken"); got != false {
+		t.Errorf("default: %v", got)
+	}
+	if got := dig(mustRender(t, "automountServiceAccountToken=true")["Deployment"], "spec", "template", "spec", "automountServiceAccountToken"); got != true {
+		t.Errorf("opted in: %v", got)
+	}
+}
+
+func TestChartStartupProbeMatchesTheOperator(t *testing.T) {
+	containers := dig(mustRender(t)["Deployment"], "spec", "template", "spec", "containers").([]any)
+	probe := dig(containers[0], "startupProbe")
+	if dig(probe, "periodSeconds") != 10 || dig(probe, "failureThreshold") != 45 || dig(probe, "httpGet", "path") != "/v2/health/liveness" {
+		t.Errorf("startupProbe %v", probe)
+	}
+}
+
+func TestChartNetworkPolicyAdmitsTheNamespaceByDefault(t *testing.T) {
+	spec := dig(mustRender(t)["NetworkPolicy"], "spec")
+	if types := dig(spec, "policyTypes"); !reflect.DeepEqual(types, []any{"Ingress"}) {
+		t.Errorf("policyTypes %v", types)
+	}
+	ingress := dig(spec, "ingress").([]any)
+	if from := dig(ingress[0], "from"); !reflect.DeepEqual(from, []any{map[string]any{"podSelector": map[string]any{}}}) {
+		t.Errorf("from %v", from)
+	}
+	spec = dig(mustRender(t, "networkPolicy.egress[0].ports[0].port=53")["NetworkPolicy"], "spec")
+	if types := dig(spec, "policyTypes"); !reflect.DeepEqual(types, []any{"Ingress", "Egress"}) {
+		t.Errorf("with egress: policyTypes %v", types)
+	}
+	if _, ok := mustRender(t, "networkPolicy.enabled=false")["NetworkPolicy"]; ok {
+		t.Error("disabled policy rendered")
 	}
 }

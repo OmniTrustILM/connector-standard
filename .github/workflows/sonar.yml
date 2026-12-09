@@ -16,10 +16,11 @@ run-name: >-
 
 # One analysis per PR at a time: without this, two dispatches for rapid
 # successive pushes to the same PR can race and the last finisher would post
-# a check reflecting a stale commit.
+# a check reflecting a stale commit. A running scan is never cancelled: a late
+# dispatch for an older commit waits and then fails the head-SHA check.
 concurrency:
   group: sonar-pr-${{ inputs.pr_number }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -57,6 +58,7 @@ jobs:
               sha:    /^[0-9a-f]{40}$/,
               repo:   /^[A-Za-z0-9_.][A-Za-z0-9_.-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/,
               branch: /^[A-Za-z0-9_.][A-Za-z0-9_.\/-]*$/,
+              headBranch: /^[A-Za-z0-9_.][A-Za-z0-9_.+\/-]*$/,
             };
             const inp = {
               prNumber:   process.env.IN_PR_NUMBER,
@@ -69,7 +71,7 @@ jobs:
             if (!pat.num.test(inp.prNumber))     fail('bad pr_number');
             if (!pat.sha.test(inp.headSha))      fail('bad head_sha');
             if (!pat.repo.test(inp.headRepo))    fail('bad head_repo');
-            if (!pat.branch.test(inp.headBranch)) fail('bad head_branch');
+            if (!pat.headBranch.test(inp.headBranch)) fail('bad head_branch');
             if (!pat.branch.test(inp.baseRef))   fail('bad base_ref');
             if (!pat.num.test(inp.runId))        fail('bad run_id');
 
@@ -161,7 +163,18 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           # API-verified run id from the ctx step, not the raw dispatch input.
           run-id: ${{ steps.ctx.outputs.run_id }}
-          path: reports
+          # A fresh directory outside the checkout: the PR controls the
+          # workspace, and a symlink there could redirect the extraction.
+          path: ${{ runner.temp }}/coverage-report
+
+      - name: Check the coverage report
+        env:
+          COVERAGE: ${{ runner.temp }}/coverage-report/coverage.out
+        run: |
+          if [[ -L "$COVERAGE" || ! -f "$COVERAGE" ]]; then
+            echo "::error::coverage.out is missing or not a regular file"
+            exit 1
+          fi
 
       - name: Fetch base branch and pin quality-policy files to base
         # Must run AFTER the download-artifact step above: a PR-produced
@@ -188,38 +201,38 @@ jobs:
             -Dsonar.pullrequest.key=${{ env.PR_NUMBER }}
             -Dsonar.pullrequest.branch=${{ env.PR_BRANCH }}
             -Dsonar.pullrequest.base=${{ env.BASE_BRANCH }}
-            -Dsonar.go.coverage.reportPaths=reports/coverage.out
+            -Dsonar.go.coverage.reportPaths=${{ runner.temp }}/coverage-report/coverage.out
 
       - name: Finalize GitHub Check
         if: always()
-        # Non-fatal: a transient checks.update error must not flip an otherwise
-        # successful scan to a failed job. The job's real conclusion is unchanged.
-        continue-on-error: true
+        # Retries transient errors and fails the job when the check cannot be
+        # completed, so a check is never left in progress unnoticed.
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           CHECK_ID: ${{ steps.create_check.outputs.check_id }}
           JOB_STATUS: ${{ job.status }}
         with:
           github-token: ${{ steps.app_token.outputs.token }}
+          retries: 3
           script: |
             const checkId = process.env.CHECK_ID;
+            if (!checkId) {
+              core.info("No SonarQube Analysis check was created.");
+              return;
+            }
             const status = process.env.JOB_STATUS;
             const conclusions = { success: "success", failure: "failure", cancelled: "cancelled" };
             const conclusion = conclusions[status] || "failure";
             const icon = conclusion === "success" ? "✅" : "❌";
-            try {
-              await github.rest.checks.update({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                check_run_id: checkId,
-                completed_at: new Date().toISOString(),
-                status: "completed",
-                conclusion,
-                output: {
-                  title: "SonarQube Analysis Result",
-                  summary: `${icon} SonarQube analysis concluded with status: **${conclusion}**`,
-                }
-              });
-            } catch (e) {
-              core.warning(`Failed to finalize the SonarQube Analysis check: ${e.message}`);
-            }
+            await github.rest.checks.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              check_run_id: checkId,
+              completed_at: new Date().toISOString(),
+              status: "completed",
+              conclusion,
+              output: {
+                title: "SonarQube Analysis Result",
+                summary: `${icon} SonarQube analysis concluded with status: **${conclusion}**`,
+              }
+            });

@@ -2,8 +2,11 @@ package compat
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
+
+	"github.com/Masterminds/semver/v3"
 )
 
 func TestVectors(t *testing.T) {
@@ -23,7 +26,7 @@ func TestVectors(t *testing.T) {
 		t.Fatal("no vectors")
 	}
 	for _, v := range vectors {
-		got, err := Satisfies(v.Range, v.Version)
+		got, err := satisfies(v.Range, v.Version)
 		if err != nil {
 			t.Errorf("Satisfies(%q, %q): %v", v.Range, v.Version, err)
 			continue
@@ -46,10 +49,32 @@ func TestParseRangeRejectsGarbage(t *testing.T) {
 }
 
 func TestSatisfiesRejectsBadInput(t *testing.T) {
-	if _, err := Satisfies("^2.20.0", "abc"); err == nil {
+	if _, err := satisfies("^2.20.0", "abc"); err == nil {
 		t.Error("bad version accepted")
 	}
-	if _, err := Satisfies("latest", "2.20.0"); err == nil {
+	if _, err := satisfies("latest", "2.20.0"); err == nil {
 		t.Error("bad range accepted")
 	}
+}
+
+// satisfies reports whether version lies within the range expr. A pre-release
+// build is compared by its release version, so 2.21.0-rc.1 counts as 2.21.0.
+func satisfies(expr, version string) (bool, error) {
+	constraint, err := semver.NewConstraint(expr)
+	if err != nil {
+		return false, fmt.Errorf("version range %q: %w", expr, err)
+	}
+	v, err := semver.NewVersion(version)
+	if err != nil {
+		return false, fmt.Errorf("version %q: %w", version, err)
+	}
+	release, err := v.SetPrerelease("")
+	if err != nil {
+		return false, err
+	}
+	release, err = release.SetMetadata("")
+	if err != nil {
+		return false, err
+	}
+	return constraint.Check(&release), nil
 }

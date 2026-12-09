@@ -1,0 +1,25 @@
+package redact
+
+import "testing"
+
+func TestURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"http://localhost:8080":                   "http://localhost:8080",
+		"https://user:secret@host/path":           "https://REDACTED@host/path",
+		"https://host/index.yaml?sig=abc&exp=1#x": "https://host/index.yaml?REDACTED",
+		"http://host:bad port":                    "<unparseable URL>",
+		"oci://registry.example.com/charts/lib":   "oci://registry.example.com/charts/lib",
+	} {
+		if got := URL(in); got != want {
+			t.Errorf("URL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestText(t *testing.T) {
+	in := `failed to fetch https://charts.example.com/lib-1.0.0.tgz?X-Sig=secret : 403 from "http://u:p@h/x"`
+	want := `failed to fetch https://charts.example.com/lib-1.0.0.tgz?REDACTED : 403 from "http://REDACTED@h/x"`
+	if got := Text(in); got != want {
+		t.Errorf("Text = %q, want %q", got, want)
+	}
+}

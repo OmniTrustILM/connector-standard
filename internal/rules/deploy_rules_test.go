@@ -412,3 +412,23 @@ spec:
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestDEPLOY004EscapesResourceNamesInThePointer(t *testing.T) {
+	sizing := `      - name: connector
+        limits: { nvidia.com/gpu: "1" }`
+	ctx := deployContext(t, "example-v2-connector", exampleV2Image, 8080, sizing)
+	ctx.Rendered = []byte(`kind: Deployment
+spec:
+  template:
+    spec:
+      containers:
+        - name: example-v2-connector
+          image: ` + exampleV2Image + `:1.0.0
+          resources:
+            limits: { nvidia.com/gpu: "2" }
+`)
+	got := check(t, "DEPLOY-004", ctx)
+	if len(got) != 1 || got[0].Path != "/spec/sizing/containers/0/limits/nvidia.com~1gpu" {
+		t.Errorf("got %v", got)
+	}
+}

@@ -20,6 +20,8 @@ podLabels: {}
 podAnnotations: {}
 
 serviceAccountName: ""
+# Mount the service account token only for a connector that calls the Kubernetes API.
+automountServiceAccountToken: false
 
 podSecurityContext:
   runAsNonRoot: true
@@ -44,6 +46,15 @@ resources:
     memory: 256Mi
   limits:
     memory: 512Mi
+
+# Liveness checks start once the startup probe succeeds; these defaults give the
+# connector the operator's startup allowance of 45 checks 10 seconds apart.
+startupProbe:
+  httpGet:
+    path: /v2/health/liveness
+    port: http
+  periodSeconds: 10
+  failureThreshold: 45
 
 livenessProbe:
   httpGet:
@@ -79,9 +90,15 @@ podDisruptionBudget:
   maxUnavailable: null
 
 networkPolicy:
-  enabled: false
-  ingressFrom: []         # peers allowed to reach the service port; empty allows all
-  egress: []              # allowed outbound traffic; empty blocks all, so add DNS and the target system
+  enabled: true
+  # Peers allowed to reach the connector port. The default admits the pods of the
+  # release namespace; add peers for callers in other namespaces. An empty list
+  # admits every source.
+  ingressFrom:
+    - podSelector: {}
+  # Allowed outbound traffic. null leaves it unrestricted; a list, even an empty
+  # one, allows only what it lists, so add DNS and the target system.
+  egress: null
 
 nodeSelector: {}
 tolerations: []

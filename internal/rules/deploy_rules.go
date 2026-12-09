@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strconv"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/OmniTrustILM/connector-standard/internal/deploy"
@@ -162,7 +162,7 @@ func checkDeployResources(ctx *Context) []Finding {
 
 	var findings []Finding
 	for i, sized := range ctx.Descriptor.Spec.Sizing.Containers {
-		isConnector := sized.Name == deploy.ConnectorContainerName || sized.Name == ctx.Descriptor.Metadata.ID
+		isConnector := isConnectorSizing(sized.Name, ctx.Descriptor)
 		if c, ok := matchChartContainer(chart, chartConnector, sized.Name, isConnector); ok {
 			findings = append(findings, compareResources(i, sized, c, "the chart")...)
 		}
@@ -171,6 +171,12 @@ func checkDeployResources(ctx *Context) []Finding {
 		}
 	}
 	return findings
+}
+
+// isConnectorSizing reports whether the sizing container name stands for the
+// connector container: "connector" or the connector id.
+func isConnectorSizing(name string, d *descriptor.Descriptor) bool {
+	return name == deploy.ConnectorContainerName || name == d.Metadata.ID
 }
 
 // connectorPod returns the containers of the connector container's workload, or
@@ -208,7 +214,7 @@ func compareResources(index int, sized descriptor.Container, c deploy.Container,
 			if !declared {
 				continue
 			}
-			path := "/spec/sizing/containers/" + strconv.Itoa(index) + "/" + kind.name + "/" + res
+			path := descriptor.Pointer("spec", "sizing", "containers", strconv.Itoa(index), kind.name, res)
 			differ, err := quantitiesDiffer(kind.found[res], want)
 			if errors.Is(err, errSizingQuantity) {
 				continue

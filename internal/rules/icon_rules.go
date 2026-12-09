@@ -4,8 +4,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
-	"image"
-	_ "image/png" // registers the PNG decoder for image.DecodeConfig
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,8 +14,12 @@ import (
 	"unicode/utf8"
 )
 
-// maxIconBytes is the largest icon the standard accepts.
-const maxIconBytes = 65536
+// maxIconBytes is the largest icon the standard accepts, and maxPNGSide the
+// largest width and height of a PNG icon, which bounds the memory decoding takes.
+const (
+	maxIconBytes = 65536
+	maxPNGSide   = 2048
+)
 
 // cssSpace is the whitespace CSS allows around arguments.
 const cssSpace = " \t\r\n\f"
@@ -65,13 +68,21 @@ func checkIcon(ctx *Context) []Finding {
 	return nil
 }
 
+// checkPNG reads the size from the header and decodes the whole image only
+// once the size is within maxPNGSide.
 func checkPNG(data []byte) error {
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("not a valid PNG: %w", err)
 	}
 	if cfg.Width != cfg.Height {
 		return fmt.Errorf("must be square, is %dx%d", cfg.Width, cfg.Height)
+	}
+	if cfg.Width > maxPNGSide {
+		return fmt.Errorf("is %dx%d pixels; at most %dx%d are allowed", cfg.Width, cfg.Height, maxPNGSide, maxPNGSide)
+	}
+	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
+		return fmt.Errorf("not a valid PNG: %w", err)
 	}
 	return nil
 }

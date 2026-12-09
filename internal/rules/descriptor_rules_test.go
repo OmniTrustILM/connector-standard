@@ -99,22 +99,22 @@ func TestDESC006Sizing(t *testing.T) {
 			c := d.Spec.Sizing.Containers
 			d.Spec.Sizing.Containers = append(c, c[0])
 		}, 1, "/spec/sizing/containers/1/name"},
-		{"host with containers", func(d *descriptor.Descriptor) { d.Spec.Sizing.Host = &descriptor.Host{CPU: "1"} }, 1, "/spec/sizing/host"},
+		{"host with containers", func(d *descriptor.Descriptor) { d.Spec.Sizing.Host = &descriptor.Host{CPU: ptr("1")} }, 1, "/spec/sizing/host"},
 		{"database without requirement", func(d *descriptor.Descriptor) {
 			d.Spec.Sizing.Host = nil
 			d.Spec.Requirements.Database = false
-			d.Spec.Sizing.Database = &descriptor.SizingDatabase{Initial: "1Gi"}
+			d.Spec.Sizing.Database = &descriptor.SizingDatabase{Initial: ptr("1Gi")}
 		}, 1, "/spec/sizing/database"},
 		{"bad quantity", func(d *descriptor.Descriptor) {
 			d.Spec.Sizing.Containers[0].Requests["memory"] = "256MB"
 		}, 1, "/spec/sizing/containers/0/requests/memory"},
 		{"host memory without containers", func(d *descriptor.Descriptor) {
 			d.Spec.Sizing.Containers = nil
-			d.Spec.Sizing.Host = &descriptor.Host{CPU: "2", Memory: "8GB", Disk: "20Gi"}
+			d.Spec.Sizing.Host = &descriptor.Host{CPU: ptr("2"), Memory: ptr("8GB"), Disk: ptr("20Gi")}
 		}, 1, "/spec/sizing/host/memory"},
 		{"valid host", func(d *descriptor.Descriptor) {
 			d.Spec.Sizing.Containers = nil
-			d.Spec.Sizing.Host = &descriptor.Host{CPU: "2", Memory: "8Gi", Disk: "20Gi"}
+			d.Spec.Sizing.Host = &descriptor.Host{CPU: ptr("2"), Memory: ptr("8Gi"), Disk: ptr("20Gi")}
 		}, 0, ""},
 		{"bad persistent storage", func(d *descriptor.Descriptor) {
 			d.Spec.Sizing.Storage.Persistent = ptr("10GB")
@@ -124,18 +124,18 @@ func TestDESC006Sizing(t *testing.T) {
 		}, 1, "/spec/sizing/storage/ephemeral"},
 		{"database with requirement", func(d *descriptor.Descriptor) {
 			d.Spec.Requirements.Database = true
-			d.Spec.Sizing.Database = &descriptor.SizingDatabase{Initial: "1Gi"}
+			d.Spec.Sizing.Database = &descriptor.SizingDatabase{Initial: ptr("1Gi")}
 		}, 0, ""},
 		{"bad database initial", func(d *descriptor.Descriptor) {
 			d.Spec.Requirements.Database = true
-			d.Spec.Sizing.Database = &descriptor.SizingDatabase{Initial: "1GB"}
+			d.Spec.Sizing.Database = &descriptor.SizingDatabase{Initial: ptr("1GB")}
 		}, 1, "/spec/sizing/database/initial"},
 		{"negative request", func(d *descriptor.Descriptor) {
 			d.Spec.Sizing.Containers[0].Requests["cpu"] = "-100m"
 		}, 1, "/spec/sizing/containers/0/requests/cpu"},
 		{"negative host disk", func(d *descriptor.Descriptor) {
 			d.Spec.Sizing.Containers = nil
-			d.Spec.Sizing.Host = &descriptor.Host{CPU: "2", Memory: "8Gi", Disk: "-1Gi"}
+			d.Spec.Sizing.Host = &descriptor.Host{CPU: ptr("2"), Memory: ptr("8Gi"), Disk: ptr("-1Gi")}
 		}, 1, "/spec/sizing/host/disk"},
 		{"empty request", func(d *descriptor.Descriptor) {
 			d.Spec.Sizing.Containers[0].Requests["memory"] = ""
@@ -143,6 +143,22 @@ func TestDESC006Sizing(t *testing.T) {
 		{"empty persistent storage", func(d *descriptor.Descriptor) {
 			d.Spec.Sizing.Storage.Persistent = ptr("")
 		}, 1, "/spec/sizing/storage/persistent"},
+		{"empty database initial", func(d *descriptor.Descriptor) {
+			d.Spec.Requirements.Database = true
+			d.Spec.Sizing.Database = &descriptor.SizingDatabase{Initial: ptr("")}
+		}, 1, "/spec/sizing/database/initial"},
+		{"empty host memory", func(d *descriptor.Descriptor) {
+			d.Spec.Sizing.Containers = nil
+			d.Spec.Sizing.Host = &descriptor.Host{CPU: ptr("2"), Memory: ptr("")}
+		}, 1, "/spec/sizing/host/memory"},
+		{"connector container named twice through its alias", func(d *descriptor.Descriptor) {
+			c := d.Spec.Sizing.Containers[0]
+			c.Name = d.Metadata.ID
+			d.Spec.Sizing.Containers = append(d.Spec.Sizing.Containers, c)
+		}, 1, "/spec/sizing/containers/1/name"},
+		{"quantity name with a slash", func(d *descriptor.Descriptor) {
+			d.Spec.Sizing.Containers[0].Limits["example.com/device"] = "x"
+		}, 1, "/spec/sizing/containers/0/limits/example.com~1device"},
 		{"bad limit quantity", func(d *descriptor.Descriptor) {
 			d.Spec.Sizing.Containers[0].Limits["memory"] = "lots"
 		}, 1, "/spec/sizing/containers/0/limits/memory"},
