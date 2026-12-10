@@ -252,26 +252,18 @@ func TestBindsRejectTheOtherModesKeysAndEmptyEnv(t *testing.T) {
 
 func TestParameterDefaultThroughAMergeKeyCounts(t *testing.T) {
 	for name, src := range map[string]string{
-		"inline": "name: p\ntype: string\n<<: { default: null }\nbind: { env: P }\n",
+		"inline": "param:\n  name: p\n  type: string\n  <<: { default: null }\n  bind: { env: P }\n",
 		"alias":  "base: &base { default: null }\nparam:\n  name: p\n  type: string\n  <<: *base\n  bind: { env: P }\n",
 		"list":   "base: &base { default: x }\nparam:\n  name: p\n  type: string\n  <<: [*base]\n  bind: { env: P }\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			var p Parameter
-			if name == "inline" {
-				if err := yaml.Unmarshal([]byte(src), &p); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				var doc struct {
-					Param Parameter `yaml:"param"`
-				}
-				if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
-					t.Fatal(err)
-				}
-				p = doc.Param
+			var doc struct {
+				Param Parameter `yaml:"param"`
 			}
-			if !p.HasDefault {
+			if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
+				t.Fatal(err)
+			}
+			if !doc.Param.HasDefault {
 				t.Fatal("a default merged in through << is not seen")
 			}
 		})
