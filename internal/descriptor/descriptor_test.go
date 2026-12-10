@@ -62,6 +62,8 @@ func TestInvalidDescriptors(t *testing.T) {
 		"config-key-without-key.yaml": "/spec/deployment/external/parameters/0/bind",
 		"empty-operator-range.yaml":   "/spec/compatibility/operator",
 		"empty-kubernetes-range.yaml": "/spec/compatibility/kubernetes",
+		"chart-without-image.yaml":    "/spec/deployment/kubernetes",
+		"chart-without-port.yaml":     "/spec/deployment/kubernetes",
 	}
 	for file, want := range tests {
 		t.Run(file, func(t *testing.T) {

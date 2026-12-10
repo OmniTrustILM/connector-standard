@@ -188,6 +188,7 @@
           "properties": {
             "kubernetes": {
               "type": "object",
+              "dependentRequired": { "chart": ["image", "port"], "operator": ["image", "port"] },
               "properties": {
                 "image": { "type": "string" },
                 "companionImages": { "type": "array", "items": { "type": "string" } },

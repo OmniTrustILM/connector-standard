@@ -271,6 +271,8 @@ At least one of `kubernetes` and `external`.
 | `port` | Port the connector serves on. |
 | `parameters` | The settings a user can change; see below. |
 
+`image` and `port` are required when `chart` or `operator` is given: DEPLOY-002 and DEPLOY-003 compare the chart and the manifest with them.
+
 `external` describes a connector installed outside Kubernetes, for example as a service on a host from a signed installer:
 
 | Field | Meaning |
