@@ -291,3 +291,23 @@ func TestChartNetworkPolicyAdmitsTheNamespaceByDefault(t *testing.T) {
 		t.Error("disabled policy rendered")
 	}
 }
+
+func TestChartNamesForADottedReleaseAreValid(t *testing.T) {
+	helm, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm is not installed")
+	}
+	dir := t.TempDir()
+	if _, err := Write(dir, Params{ID: "acme-ca-connector"}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(helm, "template", "prod.eu", filepath.Join(dir, "deploy/charts/acme-ca-connector")).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range decodeDocs(t, out) {
+		if name, _ := dig(d, "metadata", "name").(string); strings.Contains(name, ".") {
+			t.Errorf("%v is named %q, which Kubernetes refuses for a Service", d["kind"], name)
+		}
+	}
+}
