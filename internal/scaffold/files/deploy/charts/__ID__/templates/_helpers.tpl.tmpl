@@ -1,0 +1,74 @@
+{{- /* Dots are allowed in release names but not in Service names. */ -}}
+{{- define "connector.fullname" -}}
+{{- $release := .Release.Name | replace "." "-" -}}
+{{- if contains .Chart.Name $release -}}
+{{- $release | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- printf "%s-%s" $release .Chart.Name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "connector.selectorLabels" -}}
+app.kubernetes.io/name: {{ .Chart.Name | quote }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
+{{- end -}}
+
+{{/* A label value: at most 63 characters of alphanumerics, "-", "_" and ".", starting and ending with an alphanumeric. */}}
+{{- define "connector.labelValue" -}}
+{{- $value := regexReplaceAll "[^A-Za-z0-9_.-]" . "_" | trunc 63 -}}
+{{- regexReplaceAll "^[^A-Za-z0-9]+|[^A-Za-z0-9]+$" $value "" -}}
+{{- end -}}
+
+{{/* The image tag as a string; an empty or absent tag is the chart appVersion. */}}
+{{- define "connector.imageTag" -}}
+{{- $tag := .Values.image.tag -}}
+{{- if or (kindIs "invalid" $tag) (eq (toString $tag) "") -}}
+{{- .Chart.AppVersion -}}
+{{- else -}}
+{{- toString $tag -}}
+{{- end -}}
+{{- end -}}
+
+{{/* A port number from the setting .name with value .value. A leading zero is refused: YAML would read the rendered value as octal. */}}
+{{- define "connector.port" -}}
+{{- $port := toString .value -}}
+{{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" $port)) (gt (atoi $port) 65535) -}}
+{{- fail (printf "%s must be a port number from 1 to 65535 without a leading zero, got %q" .name $port) -}}
+{{- end -}}
+{{- $port -}}
+{{- end -}}
+
+{{/* A map rendered with every key and value as a quoted string, as Kubernetes requires for labels and annotations. */}}
+{{- define "connector.stringMap" -}}
+{{- range $key, $value := . }}
+{{ $key | quote }}: {{ toString $value | quote }}
+{{- end }}
+{{- end -}}
+
+{{/* The standard labels win over extra labels, so selectors always match. */}}
+{{- define "connector.standardLabels" -}}
+{{ include "connector.selectorLabels" . }}
+app.kubernetes.io/version: {{ include "connector.labelValue" (include "connector.imageTag" .) | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
+helm.sh/chart: {{ include "connector.labelValue" (printf "%s-%s" .Chart.Name .Chart.Version) | quote }}
+otilm.com/connector: {{ .Chart.Name | quote }}
+otilm.com/installation: {{ .Release.Name | quote }}
+{{- end -}}
+
+{{- define "connector.labels" -}}
+{{- include "connector.stringMap" (merge (include "connector.standardLabels" . | fromYaml) (.Values.commonLabels | default dict)) | trim }}
+{{- end -}}
+
+{{- define "connector.podLabels" -}}
+{{- include "connector.stringMap" (merge (include "connector.standardLabels" . | fromYaml) (.Values.podLabels | default dict) (.Values.commonLabels | default dict)) | trim }}
+{{- end -}}
+
+{{- define "connector.metadata" -}}
+name: {{ include "connector.fullname" . | quote }}
+labels:
+  {{- include "connector.labels" . | nindent 2 }}
+{{- with .Values.commonAnnotations }}
+annotations:
+  {{- include "connector.stringMap" . | trim | nindent 2 }}
+{{- end }}
+{{- end -}}

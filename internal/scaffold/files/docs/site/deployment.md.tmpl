@@ -1,0 +1,23 @@
+# Deployment
+
+## Operator
+
+<How to deploy with the operator manifest in `deploy/operator/[[ .ID ]].connector.yaml`, and what must exist first.>
+
+## Helm
+
+<How to install the chart in `deploy/charts/[[ .ID ]]`.>
+
+The chart does not restart the pods when a Secret or ConfigMap they reference changes; the operator does. After changing one, roll the pods yourself, for example with `kubectl rollout restart deployment -l app.kubernetes.io/instance=<release name>`.
+
+## Configuration
+
+<A table of the parameters in connector.yaml (spec.deployment.kubernetes.parameters): what each controls, its default, and how to set it.>
+
+## Sizing
+
+<The requests and limits from spec.sizing, and what makes the resource needs grow.>
+
+## Upgrade notes
+
+<What to do when upgrading from an earlier version.>

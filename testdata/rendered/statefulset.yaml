@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: store
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: store
+spec:
+  template:
+    spec:
+      containers:
+        - name: sidecar
+          image: example.com/ilm/sidecar:1.0
+        - name: store
+          image: example.com/ilm/store@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          ports:
+            - containerPort: 8443
+            - containerPort: 9443
+          resources:
+            requests:
+              cpu: "0.5"
+            limits:
+              memory: 1Gi

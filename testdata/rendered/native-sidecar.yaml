@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: example-v2-connector
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: broker
+          image: example.com/ilm/broker:1.0
+          restartPolicy: Always
+          resources:
+            requests:
+              cpu: 250m
+              memory: 64Mi
+      containers:
+        - name: example-v2-connector
+          image: hub.omnitrustregistry.com/ilm/example-v2-connector:1.0.0
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi

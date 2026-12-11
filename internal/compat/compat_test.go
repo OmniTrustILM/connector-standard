@@ -1,0 +1,80 @@
+package compat
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/Masterminds/semver/v3"
+)
+
+func TestVectors(t *testing.T) {
+	raw, err := os.ReadFile("../../testdata/compat-vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors []struct {
+		Range     string `json:"range"`
+		Version   string `json:"version"`
+		Satisfies bool   `json:"satisfies"`
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	if len(vectors) == 0 {
+		t.Fatal("no vectors")
+	}
+	for _, v := range vectors {
+		got, err := satisfies(v.Range, v.Version)
+		if err != nil {
+			t.Errorf("Satisfies(%q, %q): %v", v.Range, v.Version, err)
+			continue
+		}
+		if got != v.Satisfies {
+			t.Errorf("Satisfies(%q, %q) = %v, want %v", v.Range, v.Version, got, v.Satisfies)
+		}
+	}
+}
+
+func TestParseRangeRejectsGarbage(t *testing.T) {
+	for _, expr := range []string{"2.x.y.z", "", "latest"} {
+		if err := ParseRange(expr); err == nil {
+			t.Errorf("ParseRange(%q) accepted", expr)
+		}
+	}
+	if err := ParseRange("^2.20.0"); err != nil {
+		t.Errorf("ParseRange(^2.20.0): %v", err)
+	}
+}
+
+func TestSatisfiesRejectsBadInput(t *testing.T) {
+	if _, err := satisfies("^2.20.0", "abc"); err == nil {
+		t.Error("bad version accepted")
+	}
+	if _, err := satisfies("latest", "2.20.0"); err == nil {
+		t.Error("bad range accepted")
+	}
+}
+
+// satisfies reports whether version lies within the range expr. A pre-release
+// build is compared by its release version, so 2.21.0-rc.1 counts as 2.21.0.
+func satisfies(expr, version string) (bool, error) {
+	constraint, err := semver.NewConstraint(expr)
+	if err != nil {
+		return false, fmt.Errorf("version range %q: %w", expr, err)
+	}
+	v, err := semver.NewVersion(version)
+	if err != nil {
+		return false, fmt.Errorf("version %q: %w", version, err)
+	}
+	release, err := v.SetPrerelease("")
+	if err != nil {
+		return false, err
+	}
+	release, err = release.SetMetadata("")
+	if err != nil {
+		return false, err
+	}
+	return constraint.Check(&release), nil
+}

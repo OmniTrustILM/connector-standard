@@ -1,0 +1,321 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://catalog.otilm.com/schema/connector.v1.schema.json",
+  "title": "OmniTrustILM connector descriptor, catalog.otilm.com/v1",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": { "const": "catalog.otilm.com/v1" },
+    "kind": { "const": "Connector" },
+    "metadata": {
+      "type": "object",
+      "required": ["id", "name", "description", "license", "owner", "support", "lifecycle"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" },
+        "name": { "type": "string", "minLength": 1 },
+        "description": { "type": "string", "minLength": 1 },
+        "vendor": { "type": "string" },
+        "license": { "type": "string", "minLength": 1 },
+        "owner": {
+          "type": "object",
+          "required": ["team"],
+          "properties": { "team": { "type": "string", "minLength": 1 } }
+        },
+        "support": { "enum": ["official", "partner", "community"] },
+        "icon": { "type": "string" },
+        "keywords": { "type": "array", "items": { "type": "string" } },
+        "lifecycle": { "enum": ["preview", "active", "maintenance", "deprecated", "retired"] },
+        "replacedBy": { "type": ["string", "null"] },
+        "repository": { "type": "string" }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "required": ["capabilities", "compatibility", "docs", "deployment"],
+      "properties": {
+        "capabilities": {
+          "type": "object",
+          "properties": {
+            "v1": {
+              "type": "object",
+              "properties": {
+                "functionGroups": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["code"],
+                    "properties": {
+                      "code": { "type": "string" },
+                      "kinds": { "type": "array", "items": { "type": "string" } }
+                    }
+                  }
+                }
+              }
+            },
+            "v2": {
+              "type": "object",
+              "properties": {
+                "interfaces": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["code", "version"],
+                    "properties": {
+                      "code": { "type": "string" },
+                      "version": { "type": "string" },
+                      "features": { "type": "array", "items": { "type": "string" } }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "compatibility": {
+          "type": "object",
+          "required": ["platform"],
+          "properties": {
+            "platform": { "type": "string", "minLength": 1 },
+            "operator": { "type": "string", "minLength": 1 },
+            "kubernetes": { "type": "string", "minLength": 1 },
+            "architectures": { "type": "array", "items": { "type": "string" } },
+            "targets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "versions": { "type": "string" },
+                  "editions": { "type": "array", "items": { "type": "string" } },
+                  "testedWith": { "type": "array", "items": { "type": "string" } },
+                  "notes": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "registration": {
+          "type": "object",
+          "properties": {
+            "defaultName": { "type": "string" },
+            "authTypes": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "requirements": {
+          "type": "object",
+          "properties": {
+            "database": { "type": "boolean" },
+            "egress": { "type": "string" }
+          }
+        },
+        "operations": {
+          "type": "object",
+          "properties": {
+            "multipleReplicas": { "type": "boolean" },
+            "rollout": { "enum": ["rolling", "recreate"] },
+            "upgrade": { "enum": ["unattended", "migration", "guided"] },
+            "durableSecrets": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "sizing": {
+          "type": "object",
+          "required": ["basis"],
+          "properties": {
+            "basis": { "enum": ["measured", "estimated"] },
+            "replicas": {
+              "type": "object",
+              "properties": {
+                "minimum": { "type": "integer", "minimum": 1 },
+                "highAvailability": { "type": ["integer", "null"] }
+              }
+            },
+            "containers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1 },
+                  "requests": { "$ref": "#/$defs/quantities" },
+                  "limits": { "$ref": "#/$defs/quantities" }
+                }
+              }
+            },
+            "host": {
+              "type": "object",
+              "properties": {
+                "cpu": { "type": ["string", "number"] },
+                "memory": { "type": "string" },
+                "disk": { "type": "string" },
+                "os": { "type": "string" }
+              }
+            },
+            "storage": {
+              "type": "object",
+              "properties": {
+                "ephemeral": { "type": ["string", "null"] },
+                "persistent": { "type": ["string", "null"] }
+              }
+            },
+            "database": {
+              "type": "object",
+              "properties": { "initial": { "type": "string" } }
+            },
+            "scalesWith": { "type": "string" },
+            "profiles": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["name"],
+                "properties": { "name": { "type": "string" } }
+              }
+            },
+            "notes": { "type": "string" }
+          }
+        },
+        "docs": {
+          "type": "object",
+          "required": ["path"],
+          "properties": {
+            "path": { "type": "string", "minLength": 1 },
+            "visibility": { "enum": ["public", "private"], "default": "public" }
+          }
+        },
+        "deployment": {
+          "type": "object",
+          "anyOf": [{ "required": ["kubernetes"] }, { "required": ["external"] }],
+          "properties": {
+            "kubernetes": {
+              "type": "object",
+              "dependentRequired": { "chart": ["image", "port"], "operator": ["image", "port"] },
+              "properties": {
+                "image": { "type": "string" },
+                "companionImages": { "type": "array", "items": { "type": "string" } },
+                "chart": {
+                  "type": "object",
+                  "properties": { "name": { "type": "string" }, "path": { "type": "string" } }
+                },
+                "operator": {
+                  "type": "object",
+                  "properties": { "manifest": { "type": "string" } }
+                },
+                "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                "parameters": { "type": "array", "items": { "$ref": "#/$defs/parameter" } }
+              }
+            },
+            "external": {
+              "type": "object",
+              "properties": {
+                "description": { "type": "string" },
+                "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                "parameters": { "type": "array", "items": { "$ref": "#/$defs/hostParameter" } },
+                "requirements": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+                "artifacts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": { "type": "string" },
+                      "type": { "type": "string" },
+                      "os": { "type": "string" },
+                      "url": { "type": "string" },
+                      "arch": { "type": "string" },
+                      "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                      "signed": { "type": "boolean" }
+                    }
+                  }
+                },
+                "docs": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "quantities": {
+      "type": "object",
+      "additionalProperties": { "type": ["string", "number"] }
+    },
+    "parameterFields": {
+      "type": "object",
+      "required": ["name", "type", "bind"],
+      "properties": {
+        "name": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "type": { "enum": ["string", "integer", "boolean", "enum", "image"] },
+        "default": {},
+        "required": { "type": "boolean" },
+        "secret": { "type": "boolean" },
+        "advanced": { "type": "boolean" },
+        "group": { "type": "string" }
+      }
+    },
+    "secretFile": {
+      "type": "object",
+      "required": ["path"],
+      "properties": { "path": { "type": "string" } }
+    },
+    "parameter": {
+      "$ref": "#/$defs/parameterFields",
+      "properties": {
+        "bind": {
+          "type": "object",
+          "properties": {
+            "env": { "type": "string", "minLength": 1 },
+            "secretRef": {
+              "type": "object",
+              "required": ["name", "key"],
+              "properties": { "name": { "type": "string" }, "key": { "type": "string" } }
+            },
+            "secretFile": { "$ref": "#/$defs/secretFile" },
+            "image": {
+              "type": "object",
+              "required": ["container"],
+              "properties": { "container": { "type": "string" } }
+            }
+          },
+          "oneOf": [
+            { "required": ["env"] },
+            { "required": ["secretRef"] },
+            { "required": ["secretFile"] },
+            { "required": ["image"] }
+          ],
+          "not": { "anyOf": [{ "required": ["configKey"] }, { "required": ["secretStore"] }] }
+        }
+      }
+    },
+    "hostParameter": {
+      "$ref": "#/$defs/parameterFields",
+      "properties": {
+        "bind": {
+          "type": "object",
+          "properties": {
+            "env": { "type": "string", "minLength": 1 },
+            "configKey": {
+              "type": "object",
+              "required": ["key"],
+              "properties": { "key": { "type": "string", "minLength": 1 }, "file": { "type": "string" } }
+            },
+            "secretStore": {
+              "type": "object",
+              "required": ["name"],
+              "properties": { "name": { "type": "string", "minLength": 1 } }
+            },
+            "secretFile": { "$ref": "#/$defs/secretFile" }
+          },
+          "oneOf": [
+            { "required": ["env"] },
+            { "required": ["configKey"] },
+            { "required": ["secretStore"] },
+            { "required": ["secretFile"] }
+          ],
+          "not": { "anyOf": [{ "required": ["secretRef"] }, { "required": ["image"] }] }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,40 @@
+name: Test Docker image
+
+on:
+  pull_request:
+    branches: [ main*, feat/*, hotfix/* ]
+  workflow_dispatch:
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number || github.ref }}-docker-test
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: read
+  security-events: write
+
+jobs:
+  test:
+    uses: OmniTrustILM/.github/.github/workflows/containers-test.yml@main
+    secrets: inherit
+    with:
+      image: ilm/connector-check
+      cache-scope: connector-check
+      pre-build: none
+
+  run-check:
+    name: Run connector-check in the image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the image
+        run: docker build -t connector-check:test .
+      - name: Check a generated repository with a Helm chart, mounted read-only
+        run: |
+          repo="$(mktemp -d)"
+          docker run --rm --user "$(id -u):$(id -g)" -v "$repo:/repo" connector-check:test init --id example-connector /repo
+          # mktemp -d is private to the runner user; make it readable like a checkout
+          # so the image's default user can read it.
+          chmod -R a+rX "$repo"
+          docker run --rm -v "$repo:/repo:ro" connector-check:test check /repo

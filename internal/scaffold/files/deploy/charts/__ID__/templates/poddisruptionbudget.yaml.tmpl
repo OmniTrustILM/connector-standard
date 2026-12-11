@@ -1,0 +1,22 @@
+{{- with .Values.podDisruptionBudget }}
+{{- if .enabled }}
+{{- $min := .minAvailable }}
+{{- $max := .maxUnavailable }}
+{{- if and (not (kindIs "invalid" $min)) (not (kindIs "invalid" $max)) }}
+{{- fail "podDisruptionBudget: set minAvailable or maxUnavailable, not both" }}
+{{- end }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  {{- include "connector.metadata" $ | nindent 2 }}
+spec:
+  {{- if kindIs "invalid" $max }}
+  minAvailable: {{ if kindIs "invalid" $min }}1{{ else }}{{ $min }}{{ end }}
+  {{- else }}
+  maxUnavailable: {{ $max }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "connector.selectorLabels" $ | nindent 6 }}
+{{- end }}
+{{- end }}

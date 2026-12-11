@@ -1,0 +1,46 @@
+# The connector descriptor. Replace every <placeholder> and review every value
+# before publishing. spec.capabilities is written from the running connector by
+#   connector-check project --url <base url> --write .
+apiVersion: catalog.otilm.com/v1
+kind: Connector
+metadata:
+  # metadata.id never changes once published.
+  id: [[ quote .ID ]]
+  name: [[ quote .Name ]]
+  description: "<One sentence on what the connector does>"
+  vendor: "<Who publishes the connector>"
+  license: "<SPDX license identifier, for example Apache-2.0>"
+  owner: { team: "<Team responsible for the connector>" }
+  support: community                     # official, partner or community
+  keywords: []
+  lifecycle: preview                     # preview, active, maintenance, deprecated or retired
+  repository: "<URL of the source repository>"
+spec:
+  capabilities: {}
+  compatibility:                         # edit to the versions you support
+    platform: "^2.20.0"
+    operator: "^1.1.0"
+    kubernetes: ">=1.29.0"
+    architectures: [amd64]
+  registration:
+    defaultName: [[ quote .Name ]]
+    authTypes: [none]
+  sizing:
+    # The chart values and the operator manifest set the same requests and
+    # limits; change all three together.
+    basis: estimated                     # measured once you measured it under a described load
+    replicas: { minimum: 1 }
+    containers:
+      - name: connector
+        requests: { cpu: 100m, memory: 256Mi }
+        limits: { memory: 512Mi }
+  docs:
+    path: docs/site
+    visibility: public
+  deployment:
+    kubernetes:
+      image: "registry.example.com/[[ .ID ]]"   # edit here, in the chart values and in the operator manifest
+      chart: { name: [[ quote .ID ]], path: "deploy/charts/[[ .ID ]]" }
+      operator: { manifest: "deploy/operator/[[ .ID ]].connector.yaml" }
+      port: 8080                         # the port the connector serves on
+      parameters: []

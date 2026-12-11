@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bare
+spec:
+  template:
+    spec:
+      containers:
+        - name: bare
+          image: registry.example.com:5000/ilm/bare:1.2.3
+          ports:
+            - name: http
+              containerPort: 9090

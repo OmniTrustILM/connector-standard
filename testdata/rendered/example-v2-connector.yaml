@@ -1,0 +1,168 @@
+---
+# Source: example-v2-connector/templates/rbac/service-account.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: example-v2-connector
+  labels:
+    helm.sh/chart: example-v2-connector-0.1.0
+    app.kubernetes.io/name: example-v2-connector
+    app.kubernetes.io/instance: example-v2-connector
+    app.kubernetes.io/version: "1.0.0"
+    app.kubernetes.io/managed-by: Helm
+
+---
+# Source: example-v2-connector/templates/example-v2-connector-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: example-v2-connector
+  labels:
+    helm.sh/chart: example-v2-connector-0.1.0
+    app.kubernetes.io/name: example-v2-connector
+    app.kubernetes.io/instance: example-v2-connector
+    app.kubernetes.io/version: "1.0.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: example-v2-connector
+    app.kubernetes.io/instance: example-v2-connector
+
+---
+# Source: example-v2-connector/templates/example-v2-connector-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: example-v2-connector
+  labels:
+    helm.sh/chart: example-v2-connector-0.1.0
+    app.kubernetes.io/name: example-v2-connector
+    app.kubernetes.io/instance: example-v2-connector
+    app.kubernetes.io/version: "1.0.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: example-v2-connector
+      app.kubernetes.io/instance: example-v2-connector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: example-v2-connector
+        app.kubernetes.io/instance: example-v2-connector
+      annotations:
+        # Restart the deployment when the trusted-certificates bundle changes
+        # (also changes if it goes from set to unset, or back).
+        checksum/trusted-certificates: 0000000000000000000000000000000000000000000000000000000000000000
+    spec:      
+      serviceAccountName: example-v2-connector
+      # This connector calls out to its target service only; it never talks to the
+      # Kubernetes API, so it has no need of its ServiceAccount's token.
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 70
+      containers:
+        - name: example-v2-connector
+          image: hub.omnitrustregistry.com/ilm/example-v2-connector:1.0.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PORT
+              value: "8080"
+            - name: LOG_LEVEL
+              value: "INFO"
+            - name: OTEL_SERVICE_NAME
+              value: "example-v2-connector"
+            - name: TRACING_SAMPLING_PROBABILITY
+              value: "1.0"
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          securityContext:
+            readOnlyRootFilesystem: true
+            runAsGroup: 10001
+            runAsNonRoot: true
+            runAsUser: 10001
+          livenessProbe:
+            httpGet:
+              path: /v2/health/liveness
+              port: http
+            initialDelaySeconds: 5
+            timeoutSeconds: 5
+            periodSeconds: 10
+            successThreshold: 1
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /v2/health/readiness
+              port: http
+            initialDelaySeconds: 5
+            timeoutSeconds: 5
+            periodSeconds: 10
+            successThreshold: 1
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /v2/health/liveness
+              port: http
+            initialDelaySeconds: 5
+            timeoutSeconds: 5
+            periodSeconds: 5
+            successThreshold: 1
+            failureThreshold: 10
+          resources:
+            limits:
+              ephemeral-storage: 256Mi
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              ephemeral-storage: 128Mi
+              memory: 128Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: "16Mi"
+---
+# Source: example-v2-connector/templates/tests/test-connection.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "example-v2-connector-test-connection"
+  labels:
+    helm.sh/chart: example-v2-connector-0.1.0
+    app.kubernetes.io/name: example-v2-connector
+    app.kubernetes.io/instance: example-v2-connector
+    app.kubernetes.io/version: "1.0.0"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    "helm.sh/hook": test
+spec:
+  # This is a one-shot connectivity check; it never talks to the Kubernetes
+  # API, so it has no need of a ServiceAccount token.
+  automountServiceAccountToken: false  
+  containers:
+    - name: curl
+      image: hub.omnitrustregistry.com/ilm/curl:8.16.0
+      resources:
+        limits:
+          memory: 64Mi
+        requests:
+          cpu: 50m
+          ephemeral-storage: 32Mi
+          memory: 32Mi
+      command:
+        - /bin/sh
+        - -c
+        - |
+          curl --silent --fail --retry 5 --retry-delay 5 --retry-all-errors example-v2-connector:8080/v2/health
+  restartPolicy: Never
+
