@@ -37,11 +37,12 @@ It writes the descriptor, the README, a `Dockerfile`, the three documentation pa
 ├── connector.yaml                 # the descriptor, single source of truth
 ├── README.md                      # what it is, build, run, link to docs
 ├── docs/
-│   └── site/                      # the connector's documentation pages
-│       ├── overview.md            # required (a file, or a folder with index.md)
-│       ├── deployment.md          # required
-│       ├── integration-guide.md   # required
-│       └── ...
+│   ├── site/                      # the connector's documentation pages
+│   │   ├── overview.md            # required (a file, or a folder with index.md)
+│   │   ├── deployment.md          # required
+│   │   ├── integration-guide.md   # required
+│   │   └── ...
+│   └── postman/                   # recommended: manual test collection
 ├── deploy/
 │   ├── charts/<chart-name>/       # the Helm chart
 │   └── operator/<id>.connector.yaml
@@ -339,7 +340,7 @@ Document what a chart cannot do that the operator does, such as rolling pods whe
 
 ## Documentation
 
-Checked by connector-check: DOCS-001 (the three required pages exist). Not checked by connector-check: the content of the pages and the rule on internal material.
+Checked by connector-check: DOCS-001 (the three required pages exist). Not checked by connector-check: the content of the pages, the rule on internal material and the test collection.
 
 Write the documentation in the directory named by `spec.docs.path`, `docs/site` by convention. Three pages are required, each as a file or as a folder with `index.md`; further pages and folders are free.
 
@@ -352,6 +353,14 @@ Write the documentation in the directory named by `spec.docs.path`, `docs/site` 
 The documentation site does not import connector pages yet. Write each page completely, title and tables included: the parameters, compatibility and sizing that the descriptor declares belong in the deployment and overview pages.
 
 Do not put QA use cases, test scenarios or videos in the documentation; they are internal material.
+
+### Test collection (recommended)
+
+A connector should ship a manual test collection for its own HTTP interface, so a developer can exercise a locally running connector by hand. It is not required, and nothing in the platform reads it.
+
+- Keep it outside the documentation pages, in `docs/postman/`: `<id>.postman_collection.json` and the environment `<id>.postman_environment.json`.
+- The committed environment holds no secrets, private keys or customer data; leave such variables empty for whoever runs the collection.
+- A `README.md` next to them says how to start the connector locally and which variables to fill in.
 
 ## Checking locally
 
