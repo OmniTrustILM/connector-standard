@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM golang:1.27@sha256:a9a48511c94092783cd3f8021dc1588e1a8c38c7a1a1365dc14014785c9da7bc AS build
+FROM --platform=$BUILDPLATFORM golang:1.27@sha256:7e640138cb2c2135ae4b584f492baf015bcb1430e1442a115ea4cb88fa6e6e43 AS build
 ARG TARGETOS=linux
 ARG TARGETARCH
 WORKDIR /src
@@ -10,7 +10,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
 
 # Helm is built from its pinned release commit with the Go release that has the
 # current standard library fixes, rather than taken as the prebuilt binary.
-FROM --platform=$BUILDPLATFORM golang:1.27@sha256:a9a48511c94092783cd3f8021dc1588e1a8c38c7a1a1365dc14014785c9da7bc AS helm
+FROM --platform=$BUILDPLATFORM golang:1.27@sha256:7e640138cb2c2135ae4b584f492baf015bcb1430e1442a115ea4cb88fa6e6e43 AS helm
 ARG TARGETOS=linux
 ARG TARGETARCH
 ARG HELM_VERSION=v4.3.3
