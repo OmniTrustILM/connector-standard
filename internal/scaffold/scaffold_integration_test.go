@@ -145,7 +145,7 @@ func TestChartLabelForLongChartVersionIsValid(t *testing.T) {
 	}
 	// "acme-ca-connector-" and this version put a dot at the 63rd character.
 	version := "1.0.0-" + strings.Repeat("a", 38) + ".b"
-	raw = []byte(strings.Replace(string(raw), "version: 0.1.0", "version: "+version, 1))
+	raw = []byte(strings.Replace(string(raw), "version: 1.0.0-develop", "version: "+version, 1))
 	if err := os.WriteFile(chartYAML, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
