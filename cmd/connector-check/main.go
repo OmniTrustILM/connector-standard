@@ -36,10 +36,22 @@ const usageText = `usage:
   connector-check project  --url <base url> [--write] [<dir>]
   connector-check rules   [--format text|json]
   connector-check init     --id <id> [--name <display name>] <dir>
+  connector-check release-manifest [--ref <commit|tag>] [--repository <https url>]
+                  [--publisher <name>] [--version <semver>] [--visibility public|internal|private]
+                  [--notes-file <md>] [--key <pub.pem>]... [--image-tag <tag>]
+                  [--chart-version <v>] [--chart-repository oci://<registry>/<path>]
+                  [--out <file>] [<dir>]
+  connector-check catalog index [--check] [--base <base index.json>] <catalog dir>
+  connector-check catalog verify --key <pub.pem>... <catalog dir | OCI reference>
 
 Flags go before <dir>. Exit codes: 0 no error finding, 1 at least one error
-finding, 2 usage error or the check could not run.
+finding, 2 usage error or the check could not run. For catalog, 1 means the
+catalog is refused, or with --check that index.json would change.
+release-manifest and catalog verify read registry credentials from the
+Docker configuration.
 `
+
+var version = "dev"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -61,6 +73,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runRules(args[1:], stdout, stderr)
 	case "init":
 		return runInit(args[1:], stdout, stderr)
+	case "release-manifest":
+		return runReleaseManifest(ctx, args[1:], stdout, stderr)
+	case "catalog":
+		return runCatalog(ctx, args[1:], stdout, stderr)
 	}
 	fmt.Fprintf(stderr, "unknown command %q\n%s", args[0], usageText)
 	return exitUsage
@@ -94,7 +110,7 @@ func warn(stderr io.Writer, url, warning string) {
 
 func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("check", stderr)
-	version := fs.String("rules", rules.Latest, "rules version to check against")
+	rulesVersion := fs.String("rules", rules.Latest, "rules version to check against")
 	format := fs.String("format", "text", "output format: text or json")
 	url := fs.String("url", "", "base URL of the running connector to probe")
 	noRender := fs.Bool("no-render", false, "do not render the Helm chart")
@@ -108,7 +124,7 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if *format != "text" && *format != "json" {
 		return fail(stderr, "unknown format %q: use text or json", *format)
 	}
-	if err := rules.CheckVersion(*version); err != nil {
+	if err := rules.CheckVersion(*rulesVersion); err != nil {
 		return fail(stderr, "%v", err)
 	}
 	dir := pos[0]
@@ -121,18 +137,6 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return fail(stderr, "%v", err)
 	}
 	rctx := &rules.Context{Dir: dir, Raw: raw}
-
-	var extra []rules.Finding
-	if !*noRender {
-		rendered, finding, err := renderChart(ctx, dir, raw)
-		if err != nil {
-			return fail(stderr, "%v", err)
-		}
-		rctx.Rendered = rendered
-		if finding != nil {
-			extra = append(extra, *finding)
-		}
-	}
 	if *url != "" {
 		observed, id, warning, err := projection.Probe(ctx, *url, nil)
 		if err != nil {
@@ -142,18 +146,37 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		rctx.Observed, rctx.ObservedID = &observed, id
 	}
 
-	findings, err := rules.Run(rctx, *version)
+	findings, err := runRulesOn(ctx, rctx, *rulesVersion, !*noRender)
 	if err != nil {
 		return fail(stderr, "%v", err)
 	}
-	findings = append(findings, extra...)
-	if err := report.Write(stdout, *format, *version, findings); err != nil {
+	if err := report.Write(stdout, *format, *rulesVersion, findings); err != nil {
 		return fail(stderr, "%v", err)
 	}
 	if errs, _ := report.Counts(findings); errs > 0 {
 		return exitFindings
 	}
 	return exitOK
+}
+
+// runRulesOn renders the chart when render is set, then runs the rules.
+func runRulesOn(ctx context.Context, rctx *rules.Context, rulesVersion string, render bool) ([]rules.Finding, error) {
+	var extra []rules.Finding
+	if render {
+		rendered, finding, err := renderChart(ctx, rctx.Dir, rctx.Raw)
+		if err != nil {
+			return nil, err
+		}
+		rctx.Rendered = rendered
+		if finding != nil {
+			extra = append(extra, *finding)
+		}
+	}
+	findings, err := rules.Run(rctx, rulesVersion)
+	if err != nil {
+		return nil, err
+	}
+	return append(findings, extra...), nil
 }
 
 // renderChart renders the chart the descriptor declares. It returns nothing when

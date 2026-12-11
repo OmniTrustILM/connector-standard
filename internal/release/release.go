@@ -1,0 +1,291 @@
+// Package release builds the catalog release manifest of a connector repository.
+package release
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/Masterminds/semver/v3"
+	"github.com/google/go-containerregistry/pkg/name"
+	"go.yaml.in/yaml/v3"
+
+	"github.com/OmniTrustILM/connector-standard/internal/catalog"
+	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
+	"github.com/OmniTrustILM/connector-standard/internal/registry"
+	"github.com/OmniTrustILM/connector-standard/internal/rules"
+)
+
+// Options describe one release. Dir holds the repository tree at Source.Commit.
+type Options struct {
+	Dir             string
+	Publisher       string
+	Version         string
+	ImageTag        string // defaults to Version
+	ChartVersion    string // defaults to the version in the chart's Chart.yaml
+	ChartRepository string // oci://<registry>/<path> the chart is published under
+	Source          catalog.Source
+	Notes           string
+	CreatedBy       string
+}
+
+// Version returns the release version: given when set, else the tag without a
+// leading v when it is a semantic version.
+func Version(given, tag string) (string, error) {
+	if given != "" {
+		return given, nil
+	}
+	if v := strings.TrimPrefix(tag, "v"); tag != "" {
+		if _, err := semver.StrictNewVersion(v); err == nil {
+			return v, nil
+		}
+		return "", fmt.Errorf("tag %q is not a semantic version; give --version", tag)
+	}
+	return "", errors.New("the ref is not a tag; give --version")
+}
+
+// Build reads the repository and resolves and verifies its artifacts.
+func Build(ctx context.Context, opts Options, reg *registry.Client) (*catalog.ReleaseManifest, error) {
+	raw, err := readFile(opts.Dir, descriptor.FileName)
+	if err != nil {
+		return nil, err
+	}
+	d, err := descriptor.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	var verbatim map[string]any
+	if err := yaml.Unmarshal(raw, &verbatim); err != nil {
+		return nil, err
+	}
+	notes, changes, err := ParseNotes(opts.Notes)
+	if err != nil {
+		return nil, err
+	}
+	m := &catalog.ReleaseManifest{
+		APIVersion:   "catalog.otilm.com/v1",
+		Kind:         "ReleaseManifest",
+		Publisher:    opts.Publisher,
+		ID:           d.Metadata.ID,
+		Version:      opts.Version,
+		Source:       opts.Source,
+		Descriptor:   verbatim,
+		Docs:         catalog.Docs{Commit: opts.Source.Commit, Path: d.Spec.Docs.Path},
+		ReleaseNotes: notes,
+		Changes:      changes,
+		CreatedBy:    opts.CreatedBy,
+	}
+	if m.Icon, err = icon(opts.Dir, d.Metadata.Icon); err != nil {
+		return nil, err
+	}
+	if ext := d.Spec.Deployment.External; ext != nil {
+		for _, a := range ext.Artifacts {
+			m.Artifacts.External = append(m.Artifacts.External, catalog.ExternalArtifact{Name: a.Name, URL: a.URL, SHA256: a.SHA256, Signed: a.Signed})
+		}
+	}
+	if d.Spec.Deployment.Kubernetes != nil {
+		if err := kubernetes(ctx, opts, reg, d, m); err != nil {
+			return nil, err
+		}
+	}
+	return m, nil
+}
+
+func kubernetes(ctx context.Context, opts Options, reg *registry.Client, d *descriptor.Descriptor, m *catalog.ReleaseManifest) error {
+	k := d.Spec.Deployment.Kubernetes
+	var err error
+	if m.Artifacts.OperatorManifest, err = operatorManifest(opts.Dir, k.Operator.Manifest); err != nil {
+		return err
+	}
+	tag := opts.ImageTag
+	if tag == "" {
+		tag = opts.Version
+	}
+	if k.Image != "" {
+		img, keyID, err := image(ctx, reg, k.Image, tag)
+		if err != nil {
+			return err
+		}
+		for _, arch := range d.Spec.Compatibility.Architectures {
+			if !slices.ContainsFunc(img.Platforms, func(p catalog.Platform) bool { return p.OS == "linux" && p.Arch == arch }) {
+				return fmt.Errorf("image %s:%s has no linux/%s manifest", img.Ref, img.Tag, arch)
+			}
+		}
+		m.Artifacts.Image = img
+		m.Signatures.Image = &catalog.Signature{KeyID: keyID}
+	}
+	for _, c := range k.CompanionImages {
+		img, keyID, err := companion(ctx, reg, c, tag)
+		if err != nil {
+			return err
+		}
+		m.Artifacts.CompanionImages = append(m.Artifacts.CompanionImages, catalog.CompanionImage{Name: c, Image: *img})
+		m.Signatures.CompanionImages = append(m.Signatures.CompanionImages, catalog.CompanionSignature{Name: c, KeyID: keyID})
+	}
+	chart, keyID, err := resolveChart(ctx, opts, reg, k.Chart)
+	if err != nil || chart == nil {
+		return err
+	}
+	m.Artifacts.Chart = chart
+	m.Signatures.Chart = &catalog.Signature{KeyID: keyID}
+	return nil
+}
+
+// image resolves the repository of ref at tag; a tag or digest in ref is ignored.
+func image(ctx context.Context, reg *registry.Client, ref, tag string) (*catalog.Image, string, error) {
+	parsed, err := name.ParseReference(ref)
+	if err != nil {
+		return nil, "", fmt.Errorf("image %q: %w", ref, err)
+	}
+	repo := parsed.Context().Name()
+	resolved, err := reg.Image(ctx, repo+":"+tag)
+	if err != nil {
+		return nil, "", err
+	}
+	return &catalog.Image{Ref: repo, Tag: tag, Digest: resolved.Digest, Platforms: resolved.Platforms}, resolved.KeyID, nil
+}
+
+// companion resolves a companion image at its own tag, or at tag when it names none.
+func companion(ctx context.Context, reg *registry.Client, ref, tag string) (*catalog.Image, string, error) {
+	if strings.Contains(ref, "@") {
+		return nil, "", fmt.Errorf("companion image %q: name a tag, not a digest", ref)
+	}
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		ref, tag = ref[:i], ref[i+1:]
+	}
+	return image(ctx, reg, ref, tag)
+}
+
+func resolveChart(ctx context.Context, opts Options, reg *registry.Client, c descriptor.Chart) (*catalog.Chart, string, error) {
+	chartName, version := c.Name, opts.ChartVersion
+	if c.Path != "" {
+		raw, err := readFile(opts.Dir, filepath.Join(c.Path, "Chart.yaml"))
+		if err != nil {
+			return nil, "", err
+		}
+		var meta struct{ Name, Version string }
+		if err := yaml.Unmarshal(raw, &meta); err != nil {
+			return nil, "", fmt.Errorf("%s/Chart.yaml: %w", c.Path, err)
+		}
+		chartName = cmp.Or(chartName, meta.Name)
+		version = cmp.Or(version, meta.Version)
+	}
+	if chartName == "" {
+		return nil, "", nil
+	}
+	if version == "" {
+		return nil, "", fmt.Errorf("chart %s has no version; give --chart-version", chartName)
+	}
+	repo, ok := strings.CutPrefix(strings.TrimSuffix(opts.ChartRepository, "/"), "oci://")
+	if !ok {
+		return nil, "", fmt.Errorf("chart repository %q must start with oci://", opts.ChartRepository)
+	}
+	ref := repo + "/" + chartName
+	resolved, err := reg.Artifact(ctx, ref+":"+strings.ReplaceAll(version, "+", "_"))
+	if err != nil {
+		return nil, "", fmt.Errorf("chart %w", err)
+	}
+	return &catalog.Chart{Ref: "oci://" + ref, Version: version, Digest: resolved.Digest}, resolved.KeyID, nil
+}
+
+func icon(dir, path string) (*catalog.Icon, error) {
+	if path == "" {
+		return nil, nil
+	}
+	types := map[string]string{".svg": "image/svg+xml", ".png": "image/png"}
+	mediaType, ok := types[strings.ToLower(filepath.Ext(path))]
+	if !ok {
+		return nil, fmt.Errorf("icon %q must be an .svg or .png file", path)
+	}
+	raw, err := readFile(dir, path)
+	if err != nil {
+		return nil, err
+	}
+	return &catalog.Icon{MediaType: mediaType, Data: base64.StdEncoding.EncodeToString(raw)}, nil
+}
+
+func operatorManifest(dir, path string) (*catalog.OperatorManifest, error) {
+	if path == "" {
+		return nil, nil
+	}
+	raw, err := readFile(dir, path)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(raw)
+	return &catalog.OperatorManifest{Path: path, SHA256: hex.EncodeToString(sum[:]), Content: string(raw)}, nil
+}
+
+// readFile reads a regular file at rel, which must resolve inside dir.
+func readFile(dir, rel string) ([]byte, error) {
+	path, err := rules.ResolveInside(dir, rel)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%q is not a regular file", rel)
+	}
+	return os.ReadFile(path)
+}
+
+var changesBlock = regexp.MustCompile("(?ms)^```yaml ilm:changes[ \t]*\r?\n(.*?)^```[ \t]*(?:\r?\n|\\z)")
+
+// ParseNotes returns the release notes without their ilm:changes block, and
+// the changes that block lists.
+func ParseNotes(notes string) (string, []catalog.Change, error) {
+	blocks := changesBlock.FindAllStringSubmatchIndex(notes, -1)
+	if len(blocks) == 0 {
+		return strings.TrimSpace(notes), nil, nil
+	}
+	if len(blocks) > 1 {
+		return "", nil, errors.New("the release notes hold more than one ilm:changes block")
+	}
+	b := blocks[0]
+	dec := yaml.NewDecoder(strings.NewReader(notes[b[2]:b[3]]))
+	dec.KnownFields(true)
+	var changes []catalog.Change
+	if err := dec.Decode(&changes); err != nil {
+		return "", nil, fmt.Errorf("ilm:changes block: %w", err)
+	}
+	rest := strings.TrimSpace(notes[:b[0]]) + "\n\n" + strings.TrimSpace(notes[b[1]:])
+	return strings.TrimSpace(rest), changes, nil
+}
+
+// Encode writes m as YAML and refuses a manifest that does not validate.
+func Encode(m *catalog.ReleaseManifest) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(m); err != nil {
+		return nil, err
+	}
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	violations, err := catalog.ValidateReleaseManifest(buf.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	if len(violations) > 0 {
+		msgs := make([]string, len(violations))
+		for i, v := range violations {
+			msgs[i] = fmt.Sprintf("%s: %s", v.Path, v.Message)
+		}
+		return nil, fmt.Errorf("the release manifest is not valid:\n  %s", strings.Join(msgs, "\n  "))
+	}
+	return buf.Bytes(), nil
+}

@@ -23,12 +23,20 @@ connector-check check   [--rules <version>] [--format text|json] [--url <base ur
 connector-check project  --url <base url> [--write] [<dir>]
 connector-check rules   [--format text|json]
 connector-check init     --id <id> [--name <display name>] <dir>
+connector-check release-manifest [--ref <commit|tag>] [--repository <https url>] [--publisher <name>]
+                [--version <semver>] [--visibility public|internal|private] [--notes-file <md>]
+                [--key <pub.pem>]... [--image-tag <tag>] [--chart-version <v>]
+                [--chart-repository oci://<registry>/<path>] [--out <file>] [<dir>]
+connector-check catalog index  [--check] [--base <index.json>] <dir>
+connector-check catalog verify --key <pem>... <dir|OCI ref>
 ```
 
 - `check` applies the rules to a repository. `--url` also compares the descriptor with a running connector. `--no-render` skips rendering the chart.
 - `project` prints the `capabilities` block of a running connector, or with `--write` writes it into `<dir>/connector.yaml`.
 - `rules` lists every rule with the version that introduced it.
 - `init` writes the skeleton of a new connector repository into `<dir>` that passes `check` as written. It never overwrites a file: when one exists it writes nothing and exits 2.
+- `release-manifest` builds the catalog release manifest of one release, after the same check as `check`, and verifies the image and chart signatures. Exit 1 means the repository at the release commit does not pass `check`.
+- `catalog index` writes a catalog's `index.json`, or with `--check` fails when it is out of date; `--base` compares it with the protected base index. `catalog verify` checks a catalog's signatures and files. See [catalog.md](docs/catalog.md).
 
 Flags go before `<dir>`.
 
@@ -45,6 +53,7 @@ Flags go before `<dir>`.
 - [The connector standard](docs/standard.md): layout, descriptor, deploy folder, documentation.
 - [Rules](docs/rules.md): every rule, what it checks and how to fix it.
 - [Capability projection](docs/projection.md): how `capabilities` is derived from a running connector.
+- [The connector catalog](docs/catalog.md): release manifests, advisories, submitting a release, keys.
 
 ## Development
 

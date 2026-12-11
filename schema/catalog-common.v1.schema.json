@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://catalog.otilm.com/schema/catalog-common.v1.schema.json",
+  "title": "Definitions shared by the catalog records, catalog.otilm.com/v1",
+  "$defs": {
+    "apiVersion": { "const": "catalog.otilm.com/v1" },
+    "label": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" },
+    "productId": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" },
+    "digest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "text": { "type": "string", "minLength": 1 },
+    "time": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "minLength": 1 },
+    "httpsURL": { "type": "string", "pattern": "^https://[^\\s/]+/\\S+$" },
+    "visibility": { "enum": ["public", "private"] },
+    "lifecycle": { "enum": ["preview", "active", "maintenance", "deprecated", "retired"] },
+    "support": { "enum": ["official", "partner", "community"] },
+    "revocation": {
+      "type": "object",
+      "required": ["date", "reason"],
+      "properties": {
+        "date": { "$ref": "#/$defs/time" },
+        "reason": { "$ref": "#/$defs/text" }
+      }
+    },
+    "keyValidity": {
+      "type": "object",
+      "required": ["id", "validFrom"],
+      "properties": {
+        "id": { "$ref": "#/$defs/label" },
+        "validFrom": { "$ref": "#/$defs/time" },
+        "validUntil": { "$ref": "#/$defs/time" },
+        "revoked": { "$ref": "#/$defs/revocation" }
+      }
+    }
+  }
+}

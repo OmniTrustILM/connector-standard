@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://catalog.otilm.com/schema/catalog.v1.schema.json",
+  "title": "OmniTrustILM catalog settings (catalog.yaml), catalog.otilm.com/v1",
+  "type": "object",
+  "required": ["apiVersion", "kind", "name", "visibility"],
+  "properties": {
+    "apiVersion": { "$ref": "catalog-common.v1.schema.json#/$defs/apiVersion" },
+    "kind": { "const": "Catalog" },
+    "name": { "$ref": "catalog-common.v1.schema.json#/$defs/label" },
+    "visibility": { "$ref": "catalog-common.v1.schema.json#/$defs/visibility" }
+  }
+}

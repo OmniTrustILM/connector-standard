@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://catalog.otilm.com/schema/publisher.v1.schema.json",
+  "title": "OmniTrustILM catalog publisher record, catalog.otilm.com/v1",
+  "type": "object",
+  "required": ["apiVersion", "kind", "publisher", "name", "repositories", "keys", "support", "approvedBy", "approved"],
+  "properties": {
+    "apiVersion": { "$ref": "catalog-common.v1.schema.json#/$defs/apiVersion" },
+    "kind": { "const": "Publisher" },
+    "publisher": { "$ref": "catalog-common.v1.schema.json#/$defs/label" },
+    "name": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
+    "repositories": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "catalog-common.v1.schema.json#/$defs/httpsURL" }
+    },
+    "keys": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "-----BEGIN PUBLIC KEY-----" }
+    },
+    "support": { "$ref": "catalog-common.v1.schema.json#/$defs/support" },
+    "agreement": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
+    "approvedBy": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
+    "approved": { "$ref": "catalog-common.v1.schema.json#/$defs/time" }
+  },
+  "if": { "properties": { "support": { "const": "partner" } }, "required": ["support"] },
+  "then": { "required": ["agreement"] }
+}

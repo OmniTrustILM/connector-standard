@@ -1,0 +1,237 @@
+package catalog
+
+import (
+	"crypto/ecdsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Masterminds/semver/v3"
+	"github.com/OmniTrustILM/connector-standard/internal/compat"
+	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
+	"github.com/OmniTrustILM/connector-standard/internal/schemacheck"
+	"go.yaml.in/yaml/v3"
+)
+
+// MaxIconSize is the largest icon a release manifest may carry, in bytes.
+const MaxIconSize = 65536
+
+// ParsePublicKey reads a PEM public key and accepts only ECDSA on P-256 or a
+// larger NIST curve.
+func ParsePublicKey(data []byte) (*ecdsa.PublicKey, error) {
+	block, rest := pem.Decode(data)
+	if block == nil || block.Type != "PUBLIC KEY" {
+		return nil, errors.New("not a PEM public key")
+	}
+	if strings.TrimSpace(string(rest)) != "" {
+		return nil, errors.New("more than one PEM block")
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse public key: %w", err)
+	}
+	key, ok := parsed.(*ecdsa.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("a %T is not an ECDSA key", parsed)
+	}
+	if key.Curve.Params().BitSize < 256 {
+		return nil, fmt.Errorf("curve %s is weaker than P-256", key.Curve.Params().Name)
+	}
+	return key, nil
+}
+
+// KeyFingerprint returns the id of a signing key: sha256: and the hex sha256
+// of the key in PKIX DER form.
+func KeyFingerprint(key *ecdsa.PublicKey) (string, error) {
+	der, err := x509.MarshalPKIXPublicKey(key)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(der)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
+func fingerprintPEM(data []byte) (string, error) {
+	key, err := ParsePublicKey(data)
+	if err != nil {
+		return "", err
+	}
+	return KeyFingerprint(key)
+}
+
+func checkReleaseManifest(m *ReleaseManifest) []Violation {
+	out := checkVersion(nil, m.Version, "version")
+	out = checkTime(out, m.Source.Date, "source", "date")
+	out = checkDeclaredArtifacts(out, m)
+	if om := m.Artifacts.OperatorManifest; om != nil && sha256Hex([]byte(om.Content)) != om.SHA256 {
+		out = append(out, Violation{Path: "/artifacts/operatorManifest/sha256", Message: "is not the sha256 of content"})
+	}
+	if m.Icon != nil && m.Icon.Data != "" {
+		decoded, err := base64.StdEncoding.DecodeString(m.Icon.Data)
+		switch {
+		case err != nil:
+			out = append(out, Violation{Path: "/icon/data", Message: "not base64: " + err.Error()})
+		case len(decoded) > MaxIconSize:
+			out = append(out, Violation{Path: "/icon/data", Message: fmt.Sprintf("icon is %d bytes, more than %d", len(decoded), MaxIconSize)})
+		}
+	}
+	return out
+}
+
+// checkDeclaredArtifacts requires the artifacts and signatures that the
+// descriptor's Kubernetes deployment declares.
+func checkDeclaredArtifacts(out []Violation, m *ReleaseManifest) []Violation {
+	k := declaredKubernetes(m.Descriptor)
+	if k == nil {
+		return out
+	}
+	missing := func(present bool, at ...string) {
+		if !present {
+			out = append(out, Violation{Path: schemacheck.Pointer(at...), Message: "the descriptor declares it, the manifest does not carry it"})
+		}
+	}
+	if k.Image != "" {
+		missing(m.Artifacts.Image != nil, "artifacts", "image")
+		missing(m.Signatures.Image != nil, "signatures", "image")
+	}
+	if k.Chart.Name != "" || k.Chart.Path != "" {
+		missing(m.Artifacts.Chart != nil, "artifacts", "chart")
+		missing(m.Signatures.Chart != nil, "signatures", "chart")
+	}
+	if k.Operator.Manifest != "" {
+		missing(m.Artifacts.OperatorManifest != nil, "artifacts", "operatorManifest")
+	}
+	for _, c := range k.CompanionImages {
+		missing(slices.ContainsFunc(m.Artifacts.CompanionImages, func(i CompanionImage) bool { return i.Name == c }), "artifacts", "companionImages")
+		missing(slices.ContainsFunc(m.Signatures.CompanionImages, func(s CompanionSignature) bool { return s.Name == c }), "signatures", "companionImages")
+	}
+	return out
+}
+
+// declaredKubernetes returns the Kubernetes deployment of a descriptor, nil
+// when it has none.
+func declaredKubernetes(d map[string]any) *descriptor.Kubernetes {
+	raw, err := yaml.Marshal(d)
+	if err != nil {
+		return nil
+	}
+	var doc struct {
+		Spec struct {
+			Deployment struct {
+				Kubernetes *descriptor.Kubernetes `yaml:"kubernetes"`
+			} `yaml:"deployment"`
+		} `yaml:"spec"`
+	}
+	if yaml.Unmarshal(raw, &doc) != nil {
+		return nil
+	}
+	return doc.Spec.Deployment.Kubernetes
+}
+
+func checkAdvisory(a *Advisory) []Violation {
+	var out []Violation
+	if a.Affects != "" {
+		if _, err := semver.NewConstraint(a.Affects); err != nil {
+			out = append(out, Violation{Path: "/affects", Message: fmt.Sprintf("%q is not a version range: %v", a.Affects, err)})
+		}
+	}
+	if c := a.Action.Compatibility; c != nil {
+		for _, r := range []struct{ field, expr string }{{"platform", c.Platform}, {"operator", c.Operator}, {"kubernetes", c.Kubernetes}} {
+			if r.expr == "" {
+				continue
+			}
+			if err := compat.ParseRange(r.expr); err != nil {
+				out = append(out, Violation{Path: schemacheck.Pointer("action", "compatibility", r.field), Message: err.Error()})
+			}
+		}
+	}
+	return checkTime(out, a.Published, "published")
+}
+
+func checkPublisher(p *Publisher) []Violation {
+	out := checkTime(nil, p.Approved, "approved")
+	for i, key := range p.Keys {
+		if _, err := ParsePublicKey([]byte(key)); err != nil {
+			out = append(out, Violation{Path: schemacheck.Pointer("keys", strconv.Itoa(i)), Message: err.Error()})
+		}
+	}
+	return out
+}
+
+func checkKeyList(l *KeyList) []Violation {
+	var out []Violation
+	for i, k := range l.Keys {
+		out = checkValidity(out, k.ValidFrom, k.ValidUntil, k.Revoked, "keys", strconv.Itoa(i))
+	}
+	return out
+}
+
+func checkConsentList(l *ConsentList) []Violation {
+	var out []Violation
+	for i, e := range l.Entries {
+		out = checkTime(out, e.Date, "entries", strconv.Itoa(i), "date")
+	}
+	return out
+}
+
+func checkIndex(index *Index) []Violation {
+	var out []Violation
+	ids := map[string]bool{}
+	for i, k := range index.Keys {
+		out = checkValidity(out, k.ValidFrom, k.ValidUntil, k.Revoked, "keys", strconv.Itoa(i))
+		if ids[k.ID] {
+			out = append(out, Violation{Path: schemacheck.Pointer("keys", strconv.Itoa(i), "id"), Message: fmt.Sprintf("key %s is listed twice", k.ID)})
+		}
+		ids[k.ID] = true
+	}
+	for i, p := range index.Products {
+		for j, r := range p.Releases {
+			out = checkVersion(out, r.Version, "products", strconv.Itoa(i), "releases", strconv.Itoa(j), "version")
+		}
+	}
+	return out
+}
+
+func checkValidity(out []Violation, from, until string, revoked *Revocation, at ...string) []Violation {
+	out = checkTime(out, from, append(at, "validFrom")...)
+	out = checkTime(out, until, append(at, "validUntil")...)
+	if revoked != nil {
+		out = checkTime(out, revoked.Date, append(at, "revoked", "date")...)
+	}
+	return out
+}
+
+// checkTime accepts an RFC 3339 time in UTC; an empty value is left to the schema.
+func checkTime(out []Violation, value string, at ...string) []Violation {
+	if value == "" {
+		return out
+	}
+	if _, err := time.Parse(time.RFC3339, value); err != nil || !strings.HasSuffix(value, "Z") {
+		out = append(out, Violation{Path: schemacheck.Pointer(at...), Message: fmt.Sprintf("%q is not an RFC 3339 time in UTC", value)})
+	}
+	return out
+}
+
+// checkVersion accepts a semantic version without a leading "v" and without
+// build metadata; an empty value is left to the schema.
+func checkVersion(out []Violation, value string, at ...string) []Violation {
+	if value == "" {
+		return out
+	}
+	v, err := semver.StrictNewVersion(value)
+	switch {
+	case err != nil:
+		out = append(out, Violation{Path: schemacheck.Pointer(at...), Message: fmt.Sprintf("%q is not a semantic version", value)})
+	case v.Metadata() != "":
+		out = append(out, Violation{Path: schemacheck.Pointer(at...), Message: fmt.Sprintf("%q carries build metadata, which a release version may not", value)})
+	}
+	return out
+}

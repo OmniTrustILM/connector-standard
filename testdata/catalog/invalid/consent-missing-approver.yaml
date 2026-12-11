@@ -1,0 +1,5 @@
+apiVersion: catalog.otilm.com/v1
+kind: ConsentList
+entries:
+  - repository: https://git.example.com/example/example-internal-connector
+    date: "2026-11-15T09:30:00Z"

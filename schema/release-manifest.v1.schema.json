@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://catalog.otilm.com/schema/release-manifest.v1.schema.json",
+  "title": "OmniTrustILM catalog release manifest, catalog.otilm.com/v1",
+  "type": "object",
+  "required": ["apiVersion", "kind", "publisher", "id", "version", "source", "descriptor", "artifacts", "signatures", "docs", "createdBy"],
+  "properties": {
+    "apiVersion": { "$ref": "catalog-common.v1.schema.json#/$defs/apiVersion" },
+    "kind": { "const": "ReleaseManifest" },
+    "publisher": { "$ref": "catalog-common.v1.schema.json#/$defs/label" },
+    "id": { "$ref": "catalog-common.v1.schema.json#/$defs/productId" },
+    "version": { "$ref": "catalog-common.v1.schema.json#/$defs/version" },
+    "source": {
+      "type": "object",
+      "required": ["repository", "commit", "date", "visibility"],
+      "properties": {
+        "repository": { "$ref": "catalog-common.v1.schema.json#/$defs/httpsURL" },
+        "commit": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+        "tag": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
+        "date": { "$ref": "catalog-common.v1.schema.json#/$defs/time" },
+        "visibility": { "enum": ["public", "internal", "private"] }
+      }
+    },
+    "descriptor": { "$ref": "connector.v1.schema.json" },
+    "icon": {
+      "type": "object",
+      "required": ["mediaType", "data"],
+      "properties": {
+        "mediaType": { "enum": ["image/svg+xml", "image/png"] },
+        "data": { "type": "string", "minLength": 1, "maxLength": 87384 }
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "properties": {
+        "chart": {
+          "type": "object",
+          "required": ["ref", "version", "digest"],
+          "properties": {
+            "ref": { "type": "string", "pattern": "^oci://\\S+/[^\\s/:@]+$" },
+            "version": { "$ref": "catalog-common.v1.schema.json#/$defs/version" },
+            "digest": { "$ref": "catalog-common.v1.schema.json#/$defs/digest" }
+          }
+        },
+        "image": { "$ref": "#/$defs/image" },
+        "companionImages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/image",
+            "required": ["name"],
+            "properties": { "name": { "$ref": "catalog-common.v1.schema.json#/$defs/text" } }
+          }
+        },
+        "operatorManifest": {
+          "type": "object",
+          "required": ["path", "sha256", "content"],
+          "properties": {
+            "path": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
+            "sha256": { "$ref": "catalog-common.v1.schema.json#/$defs/sha256" },
+            "content": { "$ref": "catalog-common.v1.schema.json#/$defs/text" }
+          }
+        },
+        "external": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "url", "sha256", "signed"],
+            "properties": {
+              "name": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
+              "url": { "$ref": "catalog-common.v1.schema.json#/$defs/httpsURL" },
+              "sha256": { "$ref": "catalog-common.v1.schema.json#/$defs/sha256" },
+              "signed": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "signatures": {
+      "type": "object",
+      "properties": {
+        "image": { "$ref": "#/$defs/signature" },
+        "chart": { "$ref": "#/$defs/signature" },
+        "companionImages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/signature",
+            "required": ["name"],
+            "properties": { "name": { "$ref": "catalog-common.v1.schema.json#/$defs/text" } }
+          }
+        }
+      }
+    },
+    "docs": {
+      "type": "object",
+      "required": ["commit", "path"],
+      "properties": {
+        "commit": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+        "path": { "$ref": "catalog-common.v1.schema.json#/$defs/text" }
+      }
+    },
+    "releaseNotes": { "type": "string" },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "summary"],
+        "properties": {
+          "type": { "enum": ["breaking", "migration", "security"] },
+          "summary": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
+          "reference": { "$ref": "catalog-common.v1.schema.json#/$defs/text" }
+        }
+      }
+    },
+    "createdBy": { "$ref": "catalog-common.v1.schema.json#/$defs/text" }
+  },
+  "$defs": {
+    "image": {
+      "type": "object",
+      "required": ["ref", "tag", "digest", "platforms"],
+      "properties": {
+        "ref": { "type": "string", "pattern": "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+$" },
+        "tag": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$" },
+        "digest": { "$ref": "catalog-common.v1.schema.json#/$defs/digest" },
+        "platforms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["os", "arch", "digest"],
+            "properties": {
+              "os": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
+              "arch": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
+              "digest": { "$ref": "catalog-common.v1.schema.json#/$defs/digest" }
+            }
+          }
+        }
+      }
+    },
+    "signature": {
+      "type": "object",
+      "required": ["keyId"],
+      "properties": { "keyId": { "$ref": "catalog-common.v1.schema.json#/$defs/digest" } }
+    }
+  }
+}

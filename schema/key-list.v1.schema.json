@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://catalog.otilm.com/schema/key-list.v1.schema.json",
+  "title": "OmniTrustILM catalog signing keys (keys/keys.yaml), catalog.otilm.com/v1",
+  "type": "object",
+  "required": ["apiVersion", "kind", "keys"],
+  "properties": {
+    "apiVersion": { "$ref": "catalog-common.v1.schema.json#/$defs/apiVersion" },
+    "kind": { "const": "KeyList" },
+    "keys": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "catalog-common.v1.schema.json#/$defs/keyValidity" }
+    }
+  }
+}
