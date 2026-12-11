@@ -212,6 +212,21 @@ func TestChartExistingSecretIsOnlyReferenced(t *testing.T) {
 	}
 }
 
+func TestChartResourcesRenderOnlyWhenSet(t *testing.T) {
+	containers := dig(mustRender(t)["Deployment"], "spec", "template", "spec", "containers").([]any)
+	if r := dig(containers[0], "resources"); r != nil {
+		t.Errorf("default resources rendered: %v", r)
+	}
+	d := mustRender(t, "resources.requests.cpu=100m", "resources.limits.memory=512Mi")["Deployment"]
+	containers = dig(d, "spec", "template", "spec", "containers").([]any)
+	if cpu := dig(containers[0], "resources", "requests", "cpu"); cpu != "100m" {
+		t.Errorf("requests.cpu %v", cpu)
+	}
+	if mem := dig(containers[0], "resources", "limits", "memory"); mem != "512Mi" {
+		t.Errorf("limits.memory %v", mem)
+	}
+}
+
 func TestChartNumericImageTag(t *testing.T) {
 	for _, tag := range []string{"123", "0"} {
 		d := mustRender(t, "image.tag="+tag)["Deployment"]
