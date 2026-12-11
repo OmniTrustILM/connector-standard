@@ -316,9 +316,9 @@ Sensitive values never appear in Helm values, operator manifests, the descriptor
 
 ## The deploy folder
 
-Checked by connector-check: DEPLOY-001 to DEPLOY-004 (chart name, operator manifest, rendered chart, and resources against `spec.sizing`). Not checked by connector-check: the table of configurable areas and the note on what a chart cannot do; they are requirements on how you build the chart and the manifest. DEPLOY-004 compares only the resources the chart sets: rules 1.0.0 do not require resource requests, and do not read secret defaults in the chart's values.
+Checked by connector-check: DEPLOY-001 to DEPLOY-004 (chart name, operator manifest, rendered chart, and resources against `spec.sizing`). Not checked by connector-check: the chart version, the table of configurable areas and the note on what a chart cannot do; they are requirements on how you build the chart and the manifest. DEPLOY-004 compares only the resources the chart sets: rules 1.0.0 do not require resource requests, and do not read secret defaults in the chart's values.
 
-A connector release ships its Helm chart and its operator manifest together. The operator is the recommended way to deploy; the chart stays available.
+A connector release ships its Helm chart and its operator manifest together. The operator is the recommended way to deploy; the chart stays available. The chart is versioned with the connector as the organization's [Helm chart versioning](https://github.com/OmniTrustILM/.github/blob/main/CONTRIBUTING.md#helm-chart-versioning) describes: `X.Y.Z-develop` until the release, `X.Y.Z` at the release, and `X.Y.Z-N` for a change to the chart alone.
 
 - `deploy/charts/<chart-name>/` holds a chart whose `Chart.yaml` `name` equals `chart.name` in the descriptor. A chart that declares dependencies is built with `helm dependency build` when checked; a local (`file://`) dependency must be inside the repository. The chart renders with its default values into a workload whose connector container uses the declared image and port.
 - `deploy/operator/<id>.connector.yaml` is a `Connector` resource of `otilm.com/v1alpha1` with the same defaults as the chart, using the declared image repository and service port. Prerequisites that are not part of it, such as a ConfigMap or a volume claim, are named in the descriptor and the docs.
