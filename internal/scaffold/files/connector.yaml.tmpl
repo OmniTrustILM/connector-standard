@@ -26,8 +26,8 @@ spec:
     defaultName: [[ quote .Name ]]
     authTypes: [none]
   sizing:
-    # The chart values and the operator manifest set the same requests and
-    # limits; change all three together.
+    # The chart values and the operator manifest carry these requests and
+    # limits as a commented recommendation; change all three together.
     basis: estimated                     # measured once you measured it under a described load
     replicas: { minimum: 1 }
     containers:

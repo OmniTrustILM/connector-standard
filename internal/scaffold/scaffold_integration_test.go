@@ -145,7 +145,7 @@ func TestChartLabelForLongChartVersionIsValid(t *testing.T) {
 	}
 	// "acme-ca-connector-" and this version put a dot at the 63rd character.
 	version := "1.0.0-" + strings.Repeat("a", 38) + ".b"
-	raw = []byte(strings.Replace(string(raw), "version: 0.1.0", "version: "+version, 1))
+	raw = []byte(strings.Replace(string(raw), "version: 1.0.0-develop", "version: "+version, 1))
 	if err := os.WriteFile(chartYAML, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -209,6 +209,21 @@ func TestChartExistingSecretIsOnlyReferenced(t *testing.T) {
 	}
 	if _, ok := mustRender(t, "existingSecret=connector-secret")["Secret"]; ok {
 		t.Error("the chart creates a Secret")
+	}
+}
+
+func TestChartResourcesRenderOnlyWhenSet(t *testing.T) {
+	containers := dig(mustRender(t)["Deployment"], "spec", "template", "spec", "containers").([]any)
+	if r := dig(containers[0], "resources"); r != nil {
+		t.Errorf("default resources rendered: %v", r)
+	}
+	d := mustRender(t, "resources.requests.cpu=100m", "resources.limits.memory=512Mi")["Deployment"]
+	containers = dig(d, "spec", "template", "spec", "containers").([]any)
+	if cpu := dig(containers[0], "resources", "requests", "cpu"); cpu != "100m" {
+		t.Errorf("requests.cpu %v", cpu)
+	}
+	if mem := dig(containers[0], "resources", "limits", "memory"); mem != "512Mi" {
+		t.Errorf("limits.memory %v", mem)
 	}
 }
 
