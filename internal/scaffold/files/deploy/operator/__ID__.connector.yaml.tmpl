@@ -1,8 +1,8 @@
 # [[ .ID ]] -- ILM operator Connector resource.
 #
 # The Connector CRD and the operator must already be installed in the cluster.
-# Image repository, service port and resources must match connector.yaml
-# (spec.deployment.kubernetes and spec.sizing).
+# Image repository and service port must match connector.yaml
+# (spec.deployment.kubernetes); the recommended resources below match spec.sizing.
 #
 # Replace every <PLACEHOLDER> before applying.
 apiVersion: otilm.com/v1alpha1
@@ -24,12 +24,17 @@ spec:
   strategy:
     type: RollingUpdate                # or Recreate
 
-  resources:
-    requests:
-      cpu: 100m
-      memory: 256Mi
-    limits:
-      memory: 512Mi
+  resources: {}
+    # We follow recommendations and general guidelines to manage resources from:
+    # https://master.sdk.operatorframework.io/docs/best-practices/managing-resources/
+    # We recommend default requests for CPU and Memory, leaving the limits as a conscious
+    # choice for the user. If you do want to specify your own resources, uncomment the following
+    # lines, adjust them as necessary, and remove the curly braces after 'resources'.
+    # requests:
+    #   cpu: 100m
+    #   memory: 256Mi
+    # limits:
+    #   memory: 512Mi
 
   # Pod security context.
   securityContext:
