@@ -291,3 +291,19 @@ func TestCatalogResolveRefusesARecordedKeyThePublisherLacks(t *testing.T) {
 		t.Errorf("exit %d: %s", code, errOut)
 	}
 }
+
+func TestCatalogResolveRefusesAnUnreadableProduct(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	f := newResolveFixture(t)
+	f.writeRelease(t, f.key, nil)
+	dir := filepath.Join(f.dir, "products", "example")
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	if code, out, errOut := runCmd(t, "catalog", "resolve", f.dir); code != exitUsage || !strings.Contains(errOut, "products/example") {
+		t.Errorf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+}

@@ -38,7 +38,7 @@ func runCatalogResolve(ctx context.Context, args []string, stdout, stderr io.Wri
 		return fail(stderr, "%v", err)
 	}
 	defer root.Close()
-	releases, err := fs.Glob(root.FS(), "products/*/*/releases/*.yaml")
+	releases, err := releaseManifests(root.FS())
 	if err != nil {
 		return fail(stderr, "%v", err)
 	}
@@ -61,6 +61,25 @@ func runCatalogResolve(ctx context.Context, args []string, stdout, stderr io.Wri
 	}
 	fmt.Fprintf(stdout, "%d %s resolved\n", resolved, noun)
 	return exitOK
+}
+
+// releaseManifests lists products/*/*/releases/*.yaml in fsys. Unlike fs.Glob
+// it fails on a directory it cannot read.
+func releaseManifests(fsys fs.FS) ([]string, error) {
+	var out []string
+	err := fs.WalkDir(fsys, "products", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if p == "products" && errors.Is(err, fs.ErrNotExist) {
+				return fs.SkipAll
+			}
+			return err
+		}
+		if ok, _ := path.Match("products/*/*/releases/*.yaml", p); ok && !d.IsDir() {
+			out = append(out, p)
+		}
+		return nil
+	})
+	return out, err
 }
 
 // baseReleases returns the release paths the index at file lists, none when
