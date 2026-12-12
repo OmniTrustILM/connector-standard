@@ -128,7 +128,7 @@ func (c *Client) get(ctx context.Context, ref name.Reference, accepted ...types.
 }
 
 // Image resolves ref, an image with a tag or digest, and verifies its signature over the
-// digest ref resolves to.
+// digest ref resolves to before it reads the platforms.
 func (c *Client) Image(ctx context.Context, ref string) (*Image, error) {
 	r, err := name.ParseReference(ref)
 	if err != nil {
@@ -138,11 +138,11 @@ func (c *Client) Image(ctx context.Context, ref string) (*Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("image %s: %w", ref, err)
 	}
-	platforms, err := c.platforms(ctx, r.Context(), desc)
+	keyID, err := c.verify(ctx, r.Context().Digest(desc.Digest.String()))
 	if err != nil {
 		return nil, fmt.Errorf("image %s: %w", ref, err)
 	}
-	keyID, err := c.verify(ctx, r.Context().Digest(desc.Digest.String()))
+	platforms, err := c.platforms(ctx, r.Context(), desc)
 	if err != nil {
 		return nil, fmt.Errorf("image %s: %w", ref, err)
 	}

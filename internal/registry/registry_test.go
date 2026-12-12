@@ -554,3 +554,15 @@ func TestImageRefusesAnImageWithoutAPlatform(t *testing.T) {
 		})
 	}
 }
+
+func TestImageVerifiesTheIndexBeforeItsChildren(t *testing.T) {
+	reg := registrytest.New(t)
+	_, pub := registrytest.NewKey(t)
+	amd64 := reg.PushImage(t, "example/app:amd64")
+	child := v1.Descriptor{MediaType: types.DockerManifestSchema2, Digest: amd64, Size: 1, Platform: &v1.Platform{OS: "linux", Architecture: "arm64"}}
+	reg.PushRawIndex(t, "example/app:unsigned", child)
+	_, err := New([]Key{parseKey(t, pub)}).Image(context.Background(), reg.Host+"/example/app:unsigned")
+	if err == nil || strings.Contains(err.Error(), "is for linux/amd64") || !strings.Contains(err.Error(), "is not signed") {
+		t.Errorf("got %v", err)
+	}
+}
