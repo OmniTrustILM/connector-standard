@@ -108,6 +108,7 @@ func TestInvalidRecords(t *testing.T) {
 		"manifest-other-external.yaml":                 "/artifacts/external/0/sha256",
 		"manifest-operator-sha256-mismatch.yaml":       "/artifacts/operatorManifest/sha256",
 		"manifest-other-chart.yaml":                    "/artifacts/chart/ref",
+		"manifest-no-platforms.yaml":                   "/artifacts/image/platforms",
 		"manifest-other-operator-manifest.yaml":        "/artifacts/operatorManifest/path",
 		"manifest-id-mismatch.yaml":                    "/descriptor/metadata/id",
 		"advisory-yank-without-not-offered.yaml":       "/reader",
