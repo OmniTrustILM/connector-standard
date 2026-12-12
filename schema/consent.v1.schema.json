@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://catalog.otilm.com/schema/consent.v1.schema.json",
+  "title": "OmniTrustILM public catalog consent list (consent.yaml), catalog.otilm.com/v1",
+  "type": "object",
+  "required": ["apiVersion", "kind", "entries"],
+  "properties": {
+    "apiVersion": { "$ref": "catalog-common.v1.schema.json#/$defs/apiVersion" },
+    "kind": { "const": "ConsentList" },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["repository", "approvedBy", "date"],
+        "properties": {
+          "repository": { "$ref": "catalog-common.v1.schema.json#/$defs/httpsURL" },
+          "approvedBy": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
+          "date": { "$ref": "catalog-common.v1.schema.json#/$defs/time" }
+        }
+      }
+    }
+  }
+}

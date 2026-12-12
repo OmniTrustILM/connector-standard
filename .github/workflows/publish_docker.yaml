@@ -24,3 +24,5 @@ jobs:
       image: ilm/connector-check
       cache-scope: connector-check
       pre-build: none
+      build-args: |
+        VERSION=${{ github.ref_type == 'tag' && github.ref_name || github.sha }}

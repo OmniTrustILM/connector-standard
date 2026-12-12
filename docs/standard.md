@@ -56,7 +56,7 @@ It writes the descriptor, the README, a `Dockerfile`, the three documentation pa
 
 ## The descriptor
 
-`connector.yaml` describes the product, not a release. Version, image digests and chart version are stamped by the release process and do not belong in it.
+`connector.yaml` describes the product, not a release. Version, image digests and chart version are stamped by the release process into the release manifest ([catalog.md](catalog.md)) and do not belong in it.
 
 ```yaml
 apiVersion: catalog.otilm.com/v1
@@ -409,3 +409,7 @@ docker run --rm -v "$PWD:/repo" hub.omnitrustregistry.com/ilm/connector-check:1.
 ```
 
 Add `--format json` to keep the findings as a build artifact.
+
+## Releasing into a catalog
+
+A release reaches the platform through a catalog. `connector-check release-manifest` builds the release manifest from the repository at the release tag, and a pull request adds it to the catalog. [catalog.md](catalog.md) describes the records, the `ilm:changes` block in release notes, how to submit a release from inside or outside the organisation, publishers and support levels, keys, and advisories.

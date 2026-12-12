@@ -38,13 +38,26 @@ func TestVectors(t *testing.T) {
 }
 
 func TestParseRangeRejectsGarbage(t *testing.T) {
-	for _, expr := range []string{"2.x.y.z", "", "latest"} {
+	for _, expr := range []string{"2.x.y.z", "", " ", "latest"} {
 		if err := ParseRange(expr); err == nil {
 			t.Errorf("ParseRange(%q) accepted", expr)
 		}
 	}
 	if err := ParseRange("^2.20.0"); err != nil {
 		t.Errorf("ParseRange(^2.20.0): %v", err)
+	}
+}
+
+func TestParseRangeRejectsEmptyRanges(t *testing.T) {
+	for _, expr := range []string{">=2.0.0 <1.0.0", ">=2.0.0, <1.0.0", ">1.0.0 <=1.0.0", ">=1.0.0 <1.0.0", ">=2.0.0 <2.0.0-rc.1", ">=2.0.0 <1.0.0 || >3.0.0 <3.0.0", ">=2.0.0 <1", "^2.0.0 <1.0.0", "~2.1.0 >=2.2", "2.x <2.0.0", "1.2.3 - 1.4.0 >1.4.0"} {
+		if err := ParseRange(expr); err == nil {
+			t.Errorf("ParseRange(%q) accepted a range no version satisfies", expr)
+		}
+	}
+	for _, expr := range []string{">=1.0.0 <=1.0.0", ">=2.0.0 <1.0.0 || ^3.0.0", ">=2.0.0-rc.1 <2.0.0", ">1.0.0-alpha <1.0.0-alpha.1", ">=1.2.x-alpha <1.2.0", "^1.2.x-beta <1.2.0", ">1.0.0-xyz <1.0.0-xz", ">1.0.0 <1.0.1-rc.1", ">1 <2.0.0-rc.1", "<0.0.0-rc.1", ">=1.29.0 <2", "1.0.0 - 2.0.0", "<1.0.0 >=0.9.0"} {
+		if err := ParseRange(expr); err != nil {
+			t.Errorf("ParseRange(%q): %v", expr, err)
+		}
 	}
 }
 

@@ -1,7 +1,7 @@
 .PHONY: test lint build
 
 test:
-	go test ./... -coverprofile=coverage.out
+	go test ./... -coverpkg=./... -coverprofile=coverage.out
 
 lint:
 	go vet ./...

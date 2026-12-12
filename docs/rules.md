@@ -40,7 +40,7 @@ Since: 1.0.0
 
 Since: 1.0.0
 
-**Checks.** `compatibility.platform`, `compatibility.operator` and `compatibility.kubernetes` parse as semantic version ranges in the Masterminds grammar that Helm uses, for example `^2.20.0` or `>=1.29.0`.
+**Checks.** `compatibility.platform`, `compatibility.operator` and `compatibility.kubernetes` parse as semantic version ranges in the Masterminds grammar that Helm uses, for example `^2.20.0` or `>=1.29.0`, and some version satisfies each range: `>=2.0.0 <1.0.0` is refused.
 
 **Fix.** Write the range in that grammar. `latest`, `2.x.y.z` and free text do not parse. Mind the comparison rules in [standard.md](standard.md#speccompatibility-required).
 
