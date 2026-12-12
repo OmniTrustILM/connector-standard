@@ -49,7 +49,7 @@ func TestParseRangeRejectsGarbage(t *testing.T) {
 }
 
 func TestParseRangeRejectsEmptyRanges(t *testing.T) {
-	for _, expr := range []string{">=2.0.0 <1.0.0", ">=2.0.0, <1.0.0", ">1.0.0 <=1.0.0", ">=1.0.0 <1.0.0", ">=2.0.0 <2.0.0-rc.1", ">=2.0.0 <1.0.0 || >3.0.0 <3.0.0"} {
+	for _, expr := range []string{">=2.0.0 <1.0.0", ">=2.0.0, <1.0.0", ">1.0.0 <=1.0.0", ">=1.0.0 <1.0.0", ">=2.0.0 <2.0.0-rc.1", ">=2.0.0 <1.0.0 || >3.0.0 <3.0.0", ">=2.0.0 <1", "^2.0.0 <1.0.0", "~2.1.0 >=2.2", "2.x <2.0.0", "1.2.3 - 1.4.0 >1.4.0"} {
 		if err := ParseRange(expr); err == nil {
 			t.Errorf("ParseRange(%q) accepted a range no version satisfies", expr)
 		}
