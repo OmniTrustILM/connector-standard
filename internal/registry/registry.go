@@ -202,7 +202,7 @@ func (c *Client) checkPlatform(ctx context.Context, repo name.Repository, p cata
 	if err != nil {
 		return err
 	}
-	if cfg.OS != p.OS || cfg.Architecture != p.Arch || p.Variant != "" && cfg.Variant != p.Variant {
+	if cfg.OS != p.OS || cfg.Architecture != p.Arch || cfg.Variant != "" && p.Variant != "" && cfg.Variant != p.Variant {
 		return fmt.Errorf("the image is for %s", catalog.Platform{OS: cfg.OS, Arch: cfg.Architecture, Variant: cfg.Variant}.Name())
 	}
 	return nil

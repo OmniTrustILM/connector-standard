@@ -371,6 +371,13 @@ func TestImageResolvesArmVariants(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 
+	noVariant := reg.PushImageFor(t, "example/app:no-variant", "linux", "arm")
+	digest = reg.PushRawIndex(t, "example/app:config-without-variant", arm("v7", noVariant))
+	reg.Sign(t, "example/app", digest, priv)
+	if _, err := c.Image(ctx, reg.Host+"/example/app:config-without-variant"); err != nil {
+		t.Errorf("a configuration without a variant: %v", err)
+	}
+
 	digest = reg.PushRawIndex(t, "example/app:duplicate-variant", arm("v7", v7), arm("v7", v7))
 	reg.Sign(t, "example/app", digest, priv)
 	if _, err := c.Image(ctx, reg.Host+"/example/app:duplicate-variant"); err == nil || !strings.Contains(err.Error(), "more than one linux/arm/v7") {
