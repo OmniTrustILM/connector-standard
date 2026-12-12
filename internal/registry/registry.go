@@ -158,6 +158,9 @@ func (c *Client) platforms(ctx context.Context, repo name.Repository, desc *remo
 		if err != nil {
 			return nil, err
 		}
+		if !runnable(cfg.OS, cfg.Architecture) {
+			return nil, fmt.Errorf("the image is for %q/%q, not a runnable platform", cfg.OS, cfg.Architecture)
+		}
 		return []catalog.Platform{{OS: cfg.OS, Arch: cfg.Architecture, Digest: desc.Digest.String()}}, nil
 	}
 	idx, err := v1.ParseIndexManifest(bytes.NewReader(desc.Manifest))
@@ -166,7 +169,7 @@ func (c *Client) platforms(ctx context.Context, repo name.Repository, desc *remo
 	}
 	var out []catalog.Platform
 	for _, m := range idx.Manifests {
-		if m.Platform == nil || m.Platform.OS == "unknown" {
+		if m.Platform == nil || !runnable(m.Platform.OS, m.Platform.Architecture) {
 			continue
 		}
 		p := catalog.Platform{OS: m.Platform.OS, Arch: m.Platform.Architecture, Digest: m.Digest.String()}
@@ -182,6 +185,12 @@ func (c *Client) platforms(ctx context.Context, repo name.Repository, desc *remo
 		return nil, errors.New("the index has no runnable platform manifest")
 	}
 	return out, nil
+}
+
+// runnable reports whether os and arch name a platform an image can run on,
+// not the unknown/unknown of an attestation or an empty field.
+func runnable(os, arch string) bool {
+	return os != "" && arch != "" && os != "unknown" && arch != "unknown"
 }
 
 func (c *Client) checkPlatform(ctx context.Context, repo name.Repository, p catalog.Platform) error {

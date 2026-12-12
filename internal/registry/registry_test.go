@@ -493,3 +493,20 @@ func TestImageRefusesAnIndexWithoutPlatforms(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestImageRefusesAnImageWithoutAPlatform(t *testing.T) {
+	reg := registrytest.New(t)
+	priv, pub := registrytest.NewKey(t)
+	c := New([]Key{parseKey(t, pub)})
+	for name, p := range map[string][2]string{"unknown": {"unknown", "unknown"}, "empty": {"", ""}, "no architecture": {"linux", ""}} {
+		t.Run(name, func(t *testing.T) {
+			ref := "example/app:" + strings.ReplaceAll(name, " ", "-")
+			digest := reg.PushImageFor(t, ref, p[0], p[1])
+			reg.Sign(t, "example/app", digest, priv)
+			_, err := c.Image(context.Background(), reg.Host+"/"+ref)
+			if err == nil || !strings.Contains(err.Error(), "not a runnable platform") {
+				t.Errorf("got %v", err)
+			}
+		})
+	}
+}

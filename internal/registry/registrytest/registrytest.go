@@ -100,14 +100,21 @@ func (r *Registry) PushIndex(t *testing.T, ref string, archs ...string) v1.Hash 
 	return digest
 }
 
-// PushImage pushes a single-platform image and returns its digest.
+// PushImage pushes a linux/amd64 image and returns its digest.
 func (r *Registry) PushImage(t *testing.T, ref string) v1.Hash {
+	t.Helper()
+	return r.PushImageFor(t, ref, "linux", "amd64")
+}
+
+// PushImageFor pushes a single-platform image whose configuration names os
+// and arch, and returns its digest.
+func (r *Registry) PushImageFor(t *testing.T, ref, os, arch string) v1.Hash {
 	t.Helper()
 	img, err := random.Image(64, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err = mutate.ConfigFile(img, &v1.ConfigFile{OS: "linux", Architecture: "amd64"})
+	img, err = mutate.ConfigFile(img, &v1.ConfigFile{OS: os, Architecture: arch})
 	if err != nil {
 		t.Fatal(err)
 	}
