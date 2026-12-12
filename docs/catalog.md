@@ -151,7 +151,7 @@ approved: "2026-11-01T00:00:00Z"
 ```
 
 - `publisher` is a lower-case DNS label. The catalog assigns it: the first-party publisher is `omnitrust`, and a maintainer picks the name for any other publisher.
-- `repositories` are https URLs on any Git host. A manifest whose `source.repository` is not listed for its publisher is refused.
+- `repositories` are https URLs on any Git host, without credentials (no `user@` or `user:password@`). A manifest whose `source.repository` is not listed for its publisher is refused.
 - `keys` are the PEM public keys (ECDSA) that sign the publisher's images and charts. `catalog index` refuses a manifest whose recorded key id is not one of them, and `catalog resolve` refuses one whose artifacts are not signed by one of them. A reader checks a signed external installer against these keys too.
 - `support` is set by the catalog, not by the descriptor, and the index shows it for every product of the publisher:
   - `official`: built and supported by OmniTrustILM.

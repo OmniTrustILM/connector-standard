@@ -11,7 +11,7 @@
     "text": { "type": "string", "minLength": 1 },
     "time": { "type": "string", "minLength": 1 },
     "version": { "type": "string", "minLength": 1 },
-    "httpsURL": { "type": "string", "pattern": "^https://[^\\s/]+/\\S+$" },
+    "httpsURL": { "type": "string", "pattern": "^https://[^\\s/@]+/\\S+$" },
     "visibility": { "enum": ["public", "private"] },
     "lifecycle": { "enum": ["preview", "active", "maintenance", "deprecated", "retired"] },
     "support": { "enum": ["official", "partner", "community"] },

@@ -126,6 +126,7 @@ func TestInvalidRecords(t *testing.T) {
 		"publisher-bad-name.yaml":                      "/publisher",
 		"publisher-partner-without-agreement.yaml":     "/agreement",
 		"publisher-http-repository.yaml":               "/repositories/0",
+		"publisher-credentials-in-repository.yaml":     "/repositories/0",
 		"publisher-bad-support.yaml":                   "/support",
 		"publisher-bad-time.yaml":                      "/approved",
 		"publisher-rsa-key.yaml":                       "/keys/0",
