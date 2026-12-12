@@ -98,6 +98,7 @@ func TestInvalidRecords(t *testing.T) {
 		"manifest-bad-key-id.yaml":                     "/signatures/image/keyId",
 		"manifest-missing-created-by.yaml":             "/createdBy",
 		"manifest-version-build-metadata.yaml":         "/version",
+		"manifest-bad-chart-version.yaml":              "/artifacts/chart/version",
 		"manifest-missing-image.yaml":                  "/artifacts/image",
 		"manifest-missing-chart-signature.yaml":        "/signatures/chart",
 		"manifest-missing-companion.yaml":              "/artifacts/companionImages",

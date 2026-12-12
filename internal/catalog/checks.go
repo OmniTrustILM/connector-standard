@@ -75,6 +75,11 @@ func checkReleaseManifest(m *ReleaseManifest) []Violation {
 	if metadata, _ := m.Descriptor["metadata"].(map[string]any); metadata != nil && metadata["id"] != m.ID {
 		out = append(out, Violation{Path: "/descriptor/metadata/id", Message: fmt.Sprintf("is not the manifest id %s", m.ID)})
 	}
+	if c := m.Artifacts.Chart; c != nil && c.Version != "" {
+		if _, err := semver.StrictNewVersion(c.Version); err != nil {
+			out = append(out, Violation{Path: "/artifacts/chart/version", Message: fmt.Sprintf("%q is not a semantic version", c.Version)})
+		}
+	}
 	if om := m.Artifacts.OperatorManifest; om != nil && sha256Hex([]byte(om.Content)) != om.SHA256 {
 		out = append(out, Violation{Path: "/artifacts/operatorManifest/sha256", Message: "is not the sha256 of content"})
 	}

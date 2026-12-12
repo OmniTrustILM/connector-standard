@@ -218,6 +218,10 @@ func (b *indexBuilder) listDir(dir string) []string {
 }
 
 func (b *indexBuilder) checkBundle(rel string) {
+	if info, err := b.root.Lstat(rel); err != nil || !info.Mode().IsRegular() {
+		b.p.add(rel, "not a regular file")
+		return
+	}
 	if _, err := b.root.Lstat(strings.TrimSuffix(rel, BundleSuffix)); err != nil {
 		b.p.add(rel, "a signature bundle without its file")
 	}

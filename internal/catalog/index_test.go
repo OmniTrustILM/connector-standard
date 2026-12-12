@@ -286,6 +286,11 @@ func TestBuildIndexRefuses(t *testing.T) {
 		"release bundle without its release": {func(t *testing.T, dir string) {
 			catalogtest.WriteFile(t, dir, "products/example/example-authority-connector/releases/9.9.9.yaml.sigstore.json", "{}\n")
 		}, "releases/9.9.9.yaml.sigstore.json: a signature bundle without its file"},
+		"bundle that is not a regular file": {func(t *testing.T, dir string) {
+			if err := os.Symlink("1.0.0.yaml.sigstore.json", filepath.Join(dir, "products/example/example-authority-connector/releases/1.1.0.yaml.sigstore.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, "releases/1.1.0.yaml.sigstore.json: not a regular file"},
 		"publisher bundle without its publisher": {func(t *testing.T, dir string) {
 			catalogtest.WriteFile(t, dir, "publishers/other.yaml.sigstore.json", "{}\n")
 		}, "publishers/other.yaml.sigstore.json: a signature bundle without its file"},
