@@ -75,7 +75,9 @@ func fingerprintPEM(data []byte) (string, error) {
 func checkReleaseManifest(m *ReleaseManifest) []Violation {
 	out := checkVersion(nil, m.Version, "version")
 	out = checkTime(out, m.Source.Date, "source", "date")
-	out = checkDeclaredArtifacts(out, m)
+	spec := declaredSpec(m.Descriptor)
+	out = checkDeclaredArtifacts(out, m, spec.Deployment.Kubernetes)
+	out = checkArchitectures(out, m.Artifacts, spec.Compatibility.Architectures)
 	out = checkArtifactSignatures(out, m)
 	if metadata, _ := m.Descriptor["metadata"].(map[string]any); metadata != nil && metadata["id"] != m.ID {
 		out = append(out, Violation{Path: "/descriptor/metadata/id", Message: fmt.Sprintf("is not the manifest id %s", m.ID)})
@@ -105,9 +107,8 @@ func checkReleaseManifest(m *ReleaseManifest) []Violation {
 }
 
 // checkDeclaredArtifacts requires the artifacts that the descriptor's
-// Kubernetes deployment declares.
-func checkDeclaredArtifacts(out []Violation, m *ReleaseManifest) []Violation {
-	k := declaredKubernetes(m.Descriptor)
+// Kubernetes deployment k declares.
+func checkDeclaredArtifacts(out []Violation, m *ReleaseManifest, k *descriptor.Kubernetes) []Violation {
 	if k == nil {
 		return out
 	}
@@ -186,24 +187,42 @@ func checkArtifactSignatures(out []Violation, m *ReleaseManifest) []Violation {
 	return out
 }
 
-// declaredKubernetes returns the Kubernetes deployment of a descriptor, nil
-// when it has none.
-func declaredKubernetes(d map[string]any) *descriptor.Kubernetes {
-	raw, err := yaml.Marshal(d)
-	if err != nil {
-		return nil
+// checkArchitectures requires a linux platform of every declared architecture
+// in the image and in each companion image the manifest carries.
+func checkArchitectures(out []Violation, a Artifacts, archs []string) []Violation {
+	lacking := func(img Image, at ...string) {
+		for _, arch := range archs {
+			if !slices.ContainsFunc(img.Platforms, func(p Platform) bool { return p.OS == "linux" && p.Arch == arch }) {
+				out = append(out, Violation{Path: schemacheck.Pointer(at...), Message: fmt.Sprintf("lacks linux/%s, a declared architecture", arch)})
+			}
+		}
 	}
+	if a.Image != nil {
+		lacking(*a.Image, "artifacts", "image", "platforms")
+	}
+	for i, c := range a.CompanionImages {
+		lacking(c.Image, "artifacts", "companionImages", strconv.Itoa(i), "platforms")
+	}
+	return out
+}
+
+type spec struct {
+	Compatibility descriptor.Compatibility `yaml:"compatibility"`
+	Deployment    struct {
+		Kubernetes *descriptor.Kubernetes `yaml:"kubernetes"`
+	} `yaml:"deployment"`
+}
+
+// declaredSpec returns the spec of a descriptor, empty when it has none.
+func declaredSpec(d map[string]any) spec {
 	var doc struct {
-		Spec struct {
-			Deployment struct {
-				Kubernetes *descriptor.Kubernetes `yaml:"kubernetes"`
-			} `yaml:"deployment"`
-		} `yaml:"spec"`
+		Spec spec `yaml:"spec"`
 	}
-	if yaml.Unmarshal(raw, &doc) != nil {
-		return nil
+	raw, err := yaml.Marshal(d)
+	if err != nil || yaml.Unmarshal(raw, &doc) != nil {
+		return spec{}
 	}
-	return doc.Spec.Deployment.Kubernetes
+	return doc.Spec
 }
 
 func checkAdvisory(a *Advisory) []Violation {

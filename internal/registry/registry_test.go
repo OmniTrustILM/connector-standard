@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"net/http"
@@ -441,5 +442,43 @@ func TestContentTypeMustMatchTheManifestMediaType(t *testing.T) {
 	_, err := New([]Key{parseKey(t, pub)}).Image(context.Background(), reg.Host+"/example/app:1.0.0")
 	if err == nil || !strings.Contains(err.Error(), "media type") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestReferrersOfOtherTypesDoNotCountTowardsTheLimit(t *testing.T) {
+	others := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !strings.Contains(r.URL.Path, "/referrers/") {
+				next.ServeHTTP(w, r)
+				return
+			}
+			rec := httptest.NewRecorder()
+			next.ServeHTTP(rec, r)
+			var idx v1.IndexManifest
+			if err := json.Unmarshal(rec.Body.Bytes(), &idx); err != nil {
+				t.Error(err)
+			}
+			var junk []v1.Descriptor
+			for i := range maxReferrers {
+				sum := sha256.Sum256([]byte(strconv.Itoa(i)))
+				junk = append(junk, v1.Descriptor{
+					MediaType:    types.OCIManifestSchema1,
+					ArtifactType: "application/vnd.example.sbom.v1+json",
+					Digest:       v1.Hash{Algorithm: "sha256", Hex: hex.EncodeToString(sum[:])},
+					Size:         1,
+				})
+			}
+			idx.Manifests = append(junk, idx.Manifests...)
+			w.Header().Set("Content-Type", string(types.OCIImageIndex))
+			_ = json.NewEncoder(w).Encode(idx)
+		})
+	}
+	reg := registrytest.New(t, others)
+	priv, pub := registrytest.NewKey(t)
+	digest := reg.PushChart(t, "charts/example:1.0.0")
+	reg.Sign(t, "charts/example", digest, priv)
+
+	if _, err := New([]Key{parseKey(t, pub)}).Artifact(context.Background(), reg.Host+"/charts/example:1.0.0"); err != nil {
+		t.Error(err)
 	}
 }

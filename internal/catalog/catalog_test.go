@@ -211,7 +211,7 @@ func TestCarriedArtifactsNeedSignaturesWhetherDeclaredOrNot(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(m.Descriptor["spec"].(map[string]any), "deployment")
-	m.Artifacts.CompanionImages = []CompanionImage{{Name: "example-sidecar"}}
+	m.Artifacts.CompanionImages = []CompanionImage{{Name: "example-sidecar", Image: Image{Platforms: m.Artifacts.Image.Platforms}}}
 	m.Signatures = Signatures{CompanionImages: []CompanionSignature{{Name: "example-helper", KeyID: "sha256:ff"}}}
 	var got []string
 	for _, v := range checkReleaseManifest(m) {
@@ -243,7 +243,7 @@ func TestCarriedImagesMustBeTheDeclaredRepositories(t *testing.T) {
 			k := m.Descriptor["spec"].(map[string]any)["deployment"].(map[string]any)["kubernetes"].(map[string]any)
 			k["image"] = tt.declared
 			k["companionImages"] = []any{helper}
-			m.Artifacts.CompanionImages = []CompanionImage{{Name: helper, Image: Image{Ref: tt.companionRef, Tag: "1.0.0"}}}
+			m.Artifacts.CompanionImages = []CompanionImage{{Name: helper, Image: Image{Ref: tt.companionRef, Tag: "1.0.0", Platforms: m.Artifacts.Image.Platforms}}}
 			m.Signatures.CompanionImages = []CompanionSignature{{Name: helper, KeyID: m.Signatures.Image.KeyID}}
 			var got []string
 			for _, v := range checkReleaseManifest(m) {
@@ -495,6 +495,40 @@ func TestIconContentMustMatchItsMediaType(t *testing.T) {
 			}
 			if len(violations) != 1 || violations[0].Path != "/icon/data" {
 				t.Fatalf("violations = %v", violations)
+			}
+		})
+	}
+}
+
+func TestPlatformsMustCoverTheDeclaredArchitectures(t *testing.T) {
+	const helper = "registry.example.com/example/example-helper:1.0.0"
+	amd64 := []Platform{{OS: "linux", Arch: "amd64", Digest: "sha256:" + strings.Repeat("c", 64)}}
+	both := append(slices.Clone(amd64), Platform{OS: "linux", Arch: "arm64", Digest: "sha256:" + strings.Repeat("d", 64)})
+	tests := []struct {
+		name             string
+		image, companion []Platform
+		want             []string
+	}{
+		{"all covered", both, both, nil},
+		{"image lacks one", amd64, both, []string{"/artifacts/image/platforms"}},
+		{"companion lacks one", both, amd64, []string{"/artifacts/companionImages/0/platforms"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ParseReleaseManifest(readTestdata(t, "valid", "release-manifest.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.Descriptor["spec"].(map[string]any)["deployment"].(map[string]any)["kubernetes"].(map[string]any)["companionImages"] = []any{helper}
+			m.Artifacts.Image.Platforms = tt.image
+			m.Artifacts.CompanionImages = []CompanionImage{{Name: helper, Image: Image{Ref: "registry.example.com/example/example-helper", Tag: "1.0.0", Platforms: tt.companion}}}
+			m.Signatures.CompanionImages = []CompanionSignature{{Name: helper, KeyID: m.Signatures.Image.KeyID}}
+			var got []string
+			for _, v := range checkReleaseManifest(m) {
+				got = append(got, v.Path)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("violations at %v, want %v", got, tt.want)
 			}
 		})
 	}

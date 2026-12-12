@@ -51,6 +51,10 @@ const (
 var (
 	imageMediaTypes    = []types.MediaType{types.OCIImageIndex, types.DockerManifestList, types.OCIManifestSchema1, types.DockerManifestSchema2}
 	manifestMediaTypes = []types.MediaType{types.OCIManifestSchema1, types.DockerManifestSchema2}
+	// signatureArtifactTypes are the artifact types a registry may report for a
+	// signature referrer: the bundle type, or, from a registry that ignores the
+	// manifest's artifactType, its empty config type or none.
+	signatureArtifactTypes = []string{bundleMediaType, "application/vnd.oci.empty.v1+json", ""}
 )
 
 // Key is a public key that may sign artifacts.
@@ -243,12 +247,16 @@ func (c *Client) verify(ctx context.Context, d name.Digest) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	found := 0
+	found, tried := 0, 0
 	var problems []error
-	for i, m := range manifest.Manifests {
-		if i == maxReferrers {
+	for _, m := range manifest.Manifests {
+		if !slices.Contains(signatureArtifactTypes, m.ArtifactType) {
+			continue
+		}
+		if tried == maxReferrers {
 			break
 		}
+		tried++
 		bundles, err := c.bundles(ctx, d, m.Digest)
 		if err != nil {
 			problems = append(problems, fmt.Errorf("read signature %s: %w", m.Digest, err))

@@ -250,6 +250,7 @@ The previous index is `--base`, or the `index.json` in `<dir>` without it. The s
 - a signature bundle under `products/` or `publishers/` whose file is missing;
 - a manifest whose publisher has no record, or whose `source.repository` is not in that record;
 - in the public catalog, a manifest from a non-public repository that `consent.yaml` does not list;
+- a manifest whose image or companion image `platforms` lack `linux/<arch>` for an architecture in the descriptor's `spec.compatibility.architectures`;
 - a manifest whose recorded signature key id is not a key of its publisher's record. `catalog index` does not read the registry, so this does not show who signed the artifacts; `catalog resolve` does;
 - the same catalog key under two ids;
 - against the previous index: a release that changed or was removed, and an advisory that was removed, has a lower revision, or changed without a new revision;
