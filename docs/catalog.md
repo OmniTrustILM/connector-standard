@@ -251,7 +251,8 @@ The previous index is `--base`, or the `index.json` in `<dir>` without it. The s
 - in the public catalog, a manifest from a non-public repository that `consent.yaml` does not list;
 - a manifest signed with a key that is not in its publisher's record;
 - the same catalog key under two ids;
-- against the previous index: a release that changed or was removed, and an advisory that was removed or has a lower revision.
+- against the previous index: a release that changed or was removed, and an advisory that was removed, has a lower revision, or changed without a new revision;
+- an `index.json` larger than 4 MiB, which `catalog verify` would not read.
 
 `catalog verify` checks a catalog as a reader does, either a directory or the catalog's OCI artifact (each file a layer named by its path), at the current time:
 

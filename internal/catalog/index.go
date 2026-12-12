@@ -435,6 +435,9 @@ func (b *indexBuilder) serialize(index *Index, base []byte) ([]byte, bool, error
 	if err != nil {
 		return nil, false, err
 	}
+	if err := checkSize(out); err != nil {
+		return nil, false, err
+	}
 	violations, err := ValidateIndex(out)
 	if err != nil {
 		return nil, false, err
@@ -470,11 +473,19 @@ func encodeAfter(index *Index, base []byte) ([]byte, error) {
 	return encodeIndex(index)
 }
 
+// checkSize refuses an index that a reader would refuse as too large.
+func checkSize(out []byte) error {
+	if len(out) > MaxFileSize {
+		return fmt.Errorf("%s: larger than %d bytes", IndexFile, MaxFileSize)
+	}
+	return nil
+}
+
 // immutable refuses a release of previous that index changes or leaves out,
-// and an advisory of previous that index leaves out or lists with a lower
-// revision.
+// and an advisory of previous that index leaves out, lists with a lower
+// revision, or changes without a new revision.
 func immutable(previous, index *Index) error {
-	releases, revisions := entriesByPath(index)
+	releases, advisories := entriesByPath(index)
 	var p problems
 	for _, product := range previous.Products {
 		for _, r := range product.Releases {
@@ -486,31 +497,33 @@ func immutable(previous, index *Index) error {
 			}
 		}
 		for _, a := range product.Advisories {
-			switch revision, ok := revisions[a.Path]; {
+			switch current, ok := advisories[a.Path]; {
 			case !ok:
 				p.add(a.Path, "removed since the base index")
-			case revision < a.Revision:
-				p.add(a.Path, "revision %d is lower than revision %d in the base index", revision, a.Revision)
+			case current.Revision < a.Revision:
+				p.add(a.Path, "revision %d is lower than revision %d in the base index", current.Revision, a.Revision)
+			case current.Revision == a.Revision && current.SHA256 != a.SHA256:
+				p.add(a.Path, "changed without a new revision since the base index")
 			}
 		}
 	}
 	return p.err()
 }
 
-// entriesByPath returns the SHA-256 of every release and the revision of every
+// entriesByPath returns the SHA-256 of every release and the entry of every
 // advisory in index, keyed by path.
-func entriesByPath(index *Index) (map[string]string, map[string]int) {
+func entriesByPath(index *Index) (map[string]string, map[string]IndexAdvisory) {
 	releases := map[string]string{}
-	revisions := map[string]int{}
+	advisories := map[string]IndexAdvisory{}
 	for _, p := range index.Products {
 		for _, r := range p.Releases {
 			releases[r.Path] = r.SHA256
 		}
 		for _, a := range p.Advisories {
-			revisions[a.Path] = a.Revision
+			advisories[a.Path] = a
 		}
 	}
-	return releases, revisions
+	return releases, advisories
 }
 
 func encodeIndex(index *Index) ([]byte, error) {

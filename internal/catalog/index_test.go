@@ -182,6 +182,9 @@ func TestBuildIndexBase(t *testing.T) {
 		"lower advisory revision": {func(t *testing.T, dir string) {
 			catalogtest.WriteAdvisory(t, dir, catalogtest.Advisory{ID: "example-authority-connector", Number: 1, Revision: 1, Lifecycle: "active"})
 		}, "products/example/example-authority-connector/advisories/1.yaml: revision 1 is lower than revision 2 in the base index"},
+		"advisory changed without a new revision": {func(t *testing.T, dir string) {
+			catalogtest.WriteAdvisory(t, dir, catalogtest.Advisory{ID: "example-authority-connector", Number: 1, Revision: 2, Lifecycle: "deprecated"})
+		}, "products/example/example-authority-connector/advisories/1.yaml: changed without a new revision since the base index"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
