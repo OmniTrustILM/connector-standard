@@ -44,6 +44,7 @@ const (
 	chartLayerMediaType  = "application/vnd.cncf.helm.chart.content.v1.tar+gzip"
 
 	maxBundleSize = 1 << 20
+	maxBundles    = 8
 	maxConfigSize = 1 << 20
 	maxReferrers  = 100
 )
@@ -298,7 +299,7 @@ func (c *Client) signer(bundles [][]byte, digest string) (string, bool) {
 }
 
 // bundles returns the Sigstore bundle layers of the referrer manifest digest
-// of subject, at most maxBundleSize bytes in all.
+// of subject: at most maxBundles layers and maxBundleSize bytes in all.
 func (c *Client) bundles(ctx context.Context, subject name.Digest, digest v1.Hash) ([][]byte, error) {
 	ref := subject.Context().Digest(digest.String())
 	desc, err := c.get(ctx, ref, types.OCIManifestSchema1)
@@ -312,12 +313,13 @@ func (c *Client) bundles(ctx context.Context, subject name.Digest, digest v1.Has
 	if manifest.Subject == nil || manifest.Subject.Digest.String() != subject.DigestStr() {
 		return nil, fmt.Errorf("the signature is not attached to %s", subject.DigestStr())
 	}
+	layers := slices.DeleteFunc(manifest.Layers, func(l v1.Descriptor) bool { return l.MediaType != bundleMediaType })
+	if len(layers) > maxBundles {
+		return nil, fmt.Errorf("the signature referrer has %d bundle layers, more than %d", len(layers), maxBundles)
+	}
 	var out [][]byte
 	budget := int64(maxBundleSize)
-	for _, l := range manifest.Layers {
-		if l.MediaType != bundleMediaType {
-			continue
-		}
+	for _, l := range layers {
 		layer, err := remote.Layer(ref.Context().Digest(l.Digest.String()), c.options(ctx)...)
 		if err != nil {
 			return nil, err

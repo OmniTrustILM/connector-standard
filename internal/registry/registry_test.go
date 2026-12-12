@@ -155,6 +155,23 @@ func TestOversizedBundleIsAnError(t *testing.T) {
 	}
 }
 
+func TestReferrerWithTooManyBundlesIsAnError(t *testing.T) {
+	ctx := context.Background()
+	reg := registrytest.New(t)
+	_, pub := registrytest.NewKey(t)
+	digest := reg.PushChart(t, "charts/example:1.0.0")
+	bundles := make([][]byte, maxBundles+1)
+	for i := range bundles {
+		bundles[i] = []byte{byte(i)}
+	}
+	reg.Attach(t, "charts/example", digest, bundles...)
+
+	_, err := New([]Key{parseKey(t, pub)}).Artifact(ctx, reg.Host+"/charts/example:1.0.0")
+	if err == nil || !strings.Contains(err.Error(), "bundle layers") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestBundlesOfOneReferrerShareTheSizeLimit(t *testing.T) {
 	ctx := context.Background()
 	reg := registrytest.New(t)
