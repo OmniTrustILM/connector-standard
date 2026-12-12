@@ -214,6 +214,7 @@ func claim(seen map[string]string, name string) error {
 // into root.
 func writeEntries(r *bufio.Reader, root *os.Root, entries []entry) error {
 	var total int64
+	links := map[string]string{}
 	for _, e := range entries {
 		header, err := r.ReadString('\n')
 		if err != nil {
@@ -230,17 +231,59 @@ func writeEntries(r *bufio.Reader, root *os.Root, entries []entry) error {
 		if total += size; total > maxTreeBytes {
 			return fmt.Errorf("the tree has more than %d bytes", maxTreeBytes)
 		}
-		if err := writeEntry(root, e, r, size); err != nil {
+		if err := writeEntry(root, e, r, size, links); err != nil {
 			return fmt.Errorf("%s: %w", e.path, err)
 		}
 		if b, err := r.ReadByte(); err != nil || b != '\n' {
 			return fmt.Errorf("%s: unexpected end of object", e.path)
 		}
 	}
+	for link := range links {
+		if err := resolveLink(link, links); err != nil {
+			return fmt.Errorf("%s: %w", link, err)
+		}
+	}
 	return nil
 }
 
-func writeEntry(root *os.Root, e entry, r io.Reader, size int64) error {
+// maxLinkHops bounds the links followed while resolving one link.
+const maxLinkHops = 40
+
+// resolveLink follows link through the links of the tree, mapped from path to
+// target, and fails when the chain leaves the tree or does not end.
+func resolveLink(link string, links map[string]string) error {
+	var dir []string
+	if d := path.Dir(link); d != "." {
+		dir = strings.Split(d, "/")
+	}
+	rest := strings.Split(links[link], "/")
+	for hops := 0; len(rest) > 0; {
+		part := rest[0]
+		rest = rest[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			if len(dir) == 0 {
+				return fmt.Errorf("the link to %q resolves outside the repository", links[link])
+			}
+			dir = dir[:len(dir)-1]
+			continue
+		}
+		target, isLink := links[path.Join(append(dir, part)...)]
+		if !isLink {
+			dir = append(dir, part)
+			continue
+		}
+		if hops++; hops > maxLinkHops {
+			return fmt.Errorf("the link to %q goes through too many links", links[link])
+		}
+		rest = append(strings.Split(target, "/"), rest...)
+	}
+	return nil
+}
+
+func writeEntry(root *os.Root, e entry, r io.Reader, size int64, links map[string]string) error {
 	if err := root.MkdirAll(path.Dir(e.path), 0o755); err != nil {
 		return err
 	}
@@ -252,6 +295,7 @@ func writeEntry(root *os.Root, e entry, r io.Reader, size int64) error {
 		if path.IsAbs(string(target)) || !filepath.IsLocal(path.Join(path.Dir(e.path), string(target))) {
 			return fmt.Errorf("the link to %q points outside the repository", target)
 		}
+		links[e.path] = string(target)
 		return root.Symlink(string(target), e.path)
 	}
 	perm := os.FileMode(0o644)

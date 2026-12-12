@@ -137,6 +137,8 @@ func TestExtractRefusesUnsafeTrees(t *testing.T) {
 		"files differing in case":              {map[string]node{"readme.md": {"100644", "x"}, "README.md": {"100644", "y"}}, "collides"},
 		"absolute link":                        {map[string]node{"link": {"120000", outside}}, "outside the repository"},
 		"link to the parent":                   {map[string]node{"docs/link": {"120000", "../../x"}}, "outside the repository"},
+		"link out through another link":        {map[string]node{"top": {"120000", "."}, "sub/link": {"120000", "../top/../" + filepath.Base(outside)}}, "outside the repository"},
+		"links in a loop":                      {map[string]node{"a": {"120000", "b"}, "b": {"120000", "a"}}, "too many links"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo, commit := craft(t, tc.entries)

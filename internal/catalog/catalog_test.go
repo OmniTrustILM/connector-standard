@@ -104,6 +104,8 @@ func TestInvalidRecords(t *testing.T) {
 		"manifest-missing-image.yaml":                  "/artifacts/image",
 		"manifest-missing-chart-signature.yaml":        "/signatures/chart",
 		"manifest-missing-companion.yaml":              "/artifacts/companionImages",
+		"manifest-missing-external.yaml":               "/artifacts/external",
+		"manifest-other-external.yaml":                 "/artifacts/external/0/sha256",
 		"manifest-operator-sha256-mismatch.yaml":       "/artifacts/operatorManifest/sha256",
 		"manifest-other-chart.yaml":                    "/artifacts/chart/ref",
 		"manifest-other-operator-manifest.yaml":        "/artifacts/operatorManifest/path",

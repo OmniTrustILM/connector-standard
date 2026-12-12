@@ -77,6 +77,7 @@ func checkReleaseManifest(m *ReleaseManifest) []Violation {
 	out = checkTime(out, m.Source.Date, "source", "date")
 	spec := declaredSpec(m.Descriptor)
 	out = checkDeclaredArtifacts(out, m, spec.Deployment.Kubernetes)
+	out = checkDeclaredExternal(out, m.Artifacts.External, spec.Deployment.External)
 	out = checkArchitectures(out, m.Artifacts, spec.Compatibility.Architectures)
 	out = checkArtifactSignatures(out, m)
 	if metadata, _ := m.Descriptor["metadata"].(map[string]any); metadata != nil && metadata["id"] != m.ID {
@@ -157,6 +158,39 @@ func checkDeclaredNames(out []Violation, k *descriptor.Kubernetes, a Artifacts) 
 	return out
 }
 
+// checkDeclaredExternal requires every installer of the descriptor's external
+// deployment ext, with the declared URL, sha256 and signing.
+func checkDeclaredExternal(out []Violation, carried []ExternalArtifact, ext *descriptor.External) []Violation {
+	if ext == nil {
+		return out
+	}
+	for _, a := range ext.Artifacts {
+		i := slices.IndexFunc(carried, func(c ExternalArtifact) bool { return c.Name == a.Name })
+		if i < 0 {
+			out = append(out, Violation{Path: "/artifacts/external", Message: fmt.Sprintf("the descriptor declares %s, the manifest does not carry it", a.Name)})
+			continue
+		}
+		out = checkExternalFields(out, carried[i], a, strconv.Itoa(i))
+	}
+	return out
+}
+
+func checkExternalFields(out []Violation, c ExternalArtifact, a descriptor.Artifact, i string) []Violation {
+	for _, f := range []struct {
+		field          string
+		carried, wants string
+	}{
+		{"url", c.URL, a.URL},
+		{"sha256", c.SHA256, a.SHA256},
+		{"signed", strconv.FormatBool(c.Signed), strconv.FormatBool(a.Signed)},
+	} {
+		if f.carried != f.wants {
+			out = append(out, Violation{Path: schemacheck.Pointer("artifacts", "external", i, f.field), Message: fmt.Sprintf("%s is not the declared %s", f.carried, f.wants)})
+		}
+	}
+	return out
+}
+
 // repository returns the repository of an image reference without its tag or
 // digest.
 func repository(ref string) string {
@@ -210,6 +244,7 @@ type spec struct {
 	Compatibility descriptor.Compatibility `yaml:"compatibility"`
 	Deployment    struct {
 		Kubernetes *descriptor.Kubernetes `yaml:"kubernetes"`
+		External   *descriptor.External   `yaml:"external"`
 	} `yaml:"deployment"`
 }
 
