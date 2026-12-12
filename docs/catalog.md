@@ -256,7 +256,7 @@ The previous index is `--base`, or the `index.json` in `<dir>` without it. The s
 
 - The index signature verifies with one of the `--key` keys before anything the index lists is read, and that key is listed in the index, inside its validity and not revoked.
 - Every file the index lists exists, is at most 4 MiB, has the listed sha256, and its bundle verifies with a key the index lists that is valid and not revoked. A bundle holds a message signature and no other content.
-- Every release and advisory is at the path of its index entry's publisher, id and version or number, and holds that record (an advisory also its revision).
+- Every publisher record is at `publishers/<publisher>.yaml` of its index entry and holds that publisher, and every release and advisory is at the path of its index entry's publisher, id and version or number, and holds that record (an advisory also its revision).
 - No file under `products/`, `keys/` or `publishers/` is missing from the index, apart from the signature bundles of listed files and `keys/keys.yaml`, whose content the index carries.
 
 Exit codes: 0 passes, 1 the catalog is refused (every problem listed as `path: reason`), 2 usage error, unreadable key or failed pull.

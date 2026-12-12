@@ -71,6 +71,7 @@ func checkReleaseManifest(m *ReleaseManifest) []Violation {
 	out := checkVersion(nil, m.Version, "version")
 	out = checkTime(out, m.Source.Date, "source", "date")
 	out = checkDeclaredArtifacts(out, m)
+	out = checkArtifactSignatures(out, m)
 	if metadata, _ := m.Descriptor["metadata"].(map[string]any); metadata != nil && metadata["id"] != m.ID {
 		out = append(out, Violation{Path: "/descriptor/metadata/id", Message: fmt.Sprintf("is not the manifest id %s", m.ID)})
 	}
@@ -89,8 +90,8 @@ func checkReleaseManifest(m *ReleaseManifest) []Violation {
 	return out
 }
 
-// checkDeclaredArtifacts requires the artifacts and signatures that the
-// descriptor's Kubernetes deployment declares.
+// checkDeclaredArtifacts requires the artifacts that the descriptor's
+// Kubernetes deployment declares.
 func checkDeclaredArtifacts(out []Violation, m *ReleaseManifest) []Violation {
 	k := declaredKubernetes(m.Descriptor)
 	if k == nil {
@@ -103,18 +104,35 @@ func checkDeclaredArtifacts(out []Violation, m *ReleaseManifest) []Violation {
 	}
 	if k.Image != "" {
 		missing(m.Artifacts.Image != nil, "artifacts", "image")
-		missing(m.Signatures.Image != nil, "signatures", "image")
 	}
 	if k.Chart.Name != "" || k.Chart.Path != "" {
 		missing(m.Artifacts.Chart != nil, "artifacts", "chart")
-		missing(m.Signatures.Chart != nil, "signatures", "chart")
 	}
 	if k.Operator.Manifest != "" {
 		missing(m.Artifacts.OperatorManifest != nil, "artifacts", "operatorManifest")
 	}
 	for _, c := range k.CompanionImages {
 		missing(slices.ContainsFunc(m.Artifacts.CompanionImages, func(i CompanionImage) bool { return i.Name == c }), "artifacts", "companionImages")
-		missing(slices.ContainsFunc(m.Signatures.CompanionImages, func(s CompanionSignature) bool { return s.Name == c }), "signatures", "companionImages")
+	}
+	return out
+}
+
+// checkArtifactSignatures requires a signature for every image, companion
+// image and chart the manifest carries.
+func checkArtifactSignatures(out []Violation, m *ReleaseManifest) []Violation {
+	unsigned := func(signed bool, at ...string) {
+		if !signed {
+			out = append(out, Violation{Path: schemacheck.Pointer(at...), Message: "the manifest carries the artifact without its signature"})
+		}
+	}
+	if m.Artifacts.Image != nil {
+		unsigned(m.Signatures.Image != nil, "signatures", "image")
+	}
+	if m.Artifacts.Chart != nil {
+		unsigned(m.Signatures.Chart != nil, "signatures", "chart")
+	}
+	for _, c := range m.Artifacts.CompanionImages {
+		unsigned(slices.ContainsFunc(m.Signatures.CompanionImages, func(s CompanionSignature) bool { return s.Name == c.Name }), "signatures", "companionImages")
 	}
 	return out
 }

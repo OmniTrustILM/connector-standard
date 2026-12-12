@@ -210,6 +210,8 @@ func sha256File(t *testing.T, dir, rel string) string {
 func TestVerifyChecksRecordsAgainstTheirIndexEntries(t *testing.T) {
 	const otherPath = "products/example/example-discovery-connector/releases/2.0.0.yaml"
 	const advisoryPath = "products/example/example-authority-connector/advisories/1.yaml"
+	const publisherPath = "publishers/example.yaml"
+	const otherPublisherPath = "publishers/other.yaml"
 	cases := map[string]struct {
 		edit func(t *testing.T, dir string, index *catalog.Index)
 		want string
@@ -224,6 +226,14 @@ func TestVerifyChecksRecordsAgainstTheirIndexEntries(t *testing.T) {
 		"advisory with another revision": {func(t *testing.T, dir string, index *catalog.Index) {
 			index.Products[0].Advisories[0].Revision = 2
 		}, advisoryPath + ": the file is example/example-authority-connector number 1 revision 1, the index lists example/example-authority-connector number 1 revision 2"},
+		"publisher entry pointing at another publisher's file": {func(t *testing.T, dir string, index *catalog.Index) {
+			writeOtherPublisher(t, dir, otherPublisherPath)
+			index.Publishers[0].Path, index.Publishers[0].SHA256 = otherPublisherPath, sha256File(t, dir, otherPublisherPath)
+		}, otherPublisherPath + ": publisher example belongs at " + publisherPath},
+		"publisher file holding another publisher": {func(t *testing.T, dir string, index *catalog.Index) {
+			writeOtherPublisher(t, dir, publisherPath)
+			index.Publishers[0].SHA256 = sha256File(t, dir, publisherPath)
+		}, publisherPath + ": the file is publisher other, the index lists publisher example"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -234,6 +244,17 @@ func TestVerifyChecksRecordsAgainstTheirIndexEntries(t *testing.T) {
 			}
 		})
 	}
+}
+
+// writeOtherPublisher writes the record of publisher example renamed to other
+// at rel.
+func writeOtherPublisher(t *testing.T, dir, rel string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "publishers/example.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalogtest.WriteFile(t, dir, rel, strings.Replace(string(raw), "publisher: example\n", "publisher: other\n", 1))
 }
 
 func TestVerifyRefusesTheSameKeyUnderTwoIDs(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -194,6 +195,24 @@ func TestIconSize(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCarriedArtifactsNeedSignaturesWhetherDeclaredOrNot(t *testing.T) {
+	m, err := ParseReleaseManifest(readTestdata(t, "valid", "release-manifest.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(m.Descriptor["spec"].(map[string]any), "deployment")
+	m.Artifacts.CompanionImages = []CompanionImage{{Name: "example-sidecar"}}
+	m.Signatures = Signatures{CompanionImages: []CompanionSignature{{Name: "example-helper", KeyID: "sha256:ff"}}}
+	var got []string
+	for _, v := range checkReleaseManifest(m) {
+		got = append(got, v.Path)
+	}
+	want := []string{"/signatures/image", "/signatures/chart", "/signatures/companionImages"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("violations at %v, want %v", got, want)
 	}
 }
 

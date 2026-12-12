@@ -232,9 +232,9 @@ func (v *verifier) keys(index *Index, now time.Time) []signingKey {
 	return out
 }
 
-// listedFile is a file the index lists. For a release or an advisory, want is
-// the identity the index gives it, canonical the path that identity belongs
-// at, and identity reads the identity of its content.
+// listedFile is a file the index lists. For a publisher, a release or an
+// advisory, want is the identity the index gives it, canonical the path that
+// identity belongs at, and identity reads the identity of its content.
 type listedFile struct {
 	Path, SHA256    string
 	want, canonical string
@@ -245,7 +245,8 @@ type listedFile struct {
 func listedFiles(index *Index) []listedFile {
 	var out []listedFile
 	for _, p := range index.Publishers {
-		out = append(out, listedFile{Path: p.Path, SHA256: p.SHA256})
+		canonical := path.Join(publishersDir, p.Publisher+".yaml")
+		out = append(out, listedFile{p.Path, p.SHA256, publisherIdentity(p.Publisher), canonical, publisherIdentityOf})
 	}
 	for _, p := range index.Products {
 		for _, r := range p.Releases {
@@ -260,12 +261,24 @@ func listedFiles(index *Index) []listedFile {
 	return out
 }
 
+func publisherIdentity(publisher string) string {
+	return "publisher " + publisher
+}
+
 func releaseIdentity(publisher, id, version string) string {
 	return fmt.Sprintf("%s/%s %s", publisher, id, version)
 }
 
 func advisoryIdentity(publisher, id string, number, revision int) string {
 	return fmt.Sprintf("%s/%s number %d revision %d", publisher, id, number, revision)
+}
+
+func publisherIdentityOf(data []byte) (string, error) {
+	p, err := ParsePublisher(data)
+	if err != nil {
+		return "", err
+	}
+	return publisherIdentity(p.Publisher), nil
 }
 
 func manifestIdentity(data []byte) (string, error) {
@@ -284,8 +297,8 @@ func advisoryIdentityOf(data []byte) (string, error) {
 	return advisoryIdentity(a.Publisher, a.ID, a.Number, a.Revision), nil
 }
 
-// checkIdentity checks that a release or an advisory is at its canonical
-// path and holds the record its index entry names.
+// checkIdentity checks that a publisher, a release or an advisory is at its
+// canonical path and holds the record its index entry names.
 func (v *verifier) checkIdentity(f listedFile, data []byte) {
 	if f.identity == nil {
 		return
