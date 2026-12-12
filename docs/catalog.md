@@ -12,7 +12,7 @@ Every record is a YAML file with `apiVersion: catalog.otilm.com/v1` and a `kind`
 
 - `publisher`, `id` and `version`: the product and the release. The version carries no build metadata (`+...`).
 - `source`: repository URL, commit, tag, commit time and visibility (`public`, `internal` or `private`).
-- `descriptor`: the released `connector.yaml`, as it was at the commit. Its `metadata.id` is the manifest's `id`.
+- `descriptor`: the released `connector.yaml`, as it was at the commit. Its `metadata.id` is the manifest's `id`, and its `spec.compatibility` ranges follow the descriptor's version range rules.
 - `icon`: the icon as base64, at most 64 KB, whose content passes the icon checks of DESC-005 for its media type.
 - `artifacts`: the image with its index digest and one digest per platform, companion images, the chart reference, version and digest, the operator manifest with its content and sha256, and the installers of an external deployment with their sha256. Every image, companion image, chart and operator manifest the descriptor's Kubernetes deployment declares must be here: an image or companion image from the declared repository (the tag may differ), a chart named as declared (the registry may differ), the operator manifest at the declared path, and its `sha256` must be the sha256 of its `content`. Every installer the descriptor's external deployment declares must be here under its name, with the declared `url`, `sha256` and `signed`.
 - `signatures`: the id of the key that verified each image and the chart, one for every image, companion image and chart in `artifacts`. A key id is `sha256:` and the sha256 of the public key in PKIX DER form. `catalog index` checks that it names a key of the publisher's record; `catalog resolve` verifies each signature in the registry with the recorded key.
@@ -20,7 +20,7 @@ Every record is a YAML file with `apiVersion: catalog.otilm.com/v1` and a `kind`
 - `releaseNotes` and `changes`: the release notes, and the structured entries taken from them (see [Structured changes](#structured-changes-in-release-notes)).
 - `createdBy`: the `connector-check` version that built it.
 
-**Advisory** (`kind: Advisory`, `schema/advisory.v1.schema.json`). What may change after a release. An advisory has a `number` per product and a `revision`; a correction is a new revision of the same number. It names the releases it `affects` as a version range, the `action`, a `reason`, what a `reader` must do, and when it was `published`. See [Lifecycle and advisories](#lifecycle-and-advisories).
+**Advisory** (`kind: Advisory`, `schema/advisory.v1.schema.json`). What may change after a release. An advisory has a `number` per product and a `revision`; a correction is a new revision of the same number. It names the releases it `affects` as a version range that at least one version satisfies, the `action`, a `reason`, what a `reader` must do, and when it was `published`. See [Lifecycle and advisories](#lifecycle-and-advisories).
 
 **Index** (`index.json`, `kind: CatalogIndex`, `schema/index.v1.schema.json`). Generated, never written by hand. It lists the catalog keys, the publisher records and every product with its releases and advisories, and gives the sha256 of each file it lists. A product's `name`, `lifecycle` and `replacedBy` come from its newest release unless a lifecycle advisory changes them (see [Lifecycle and advisories](#lifecycle-and-advisories)), and `support` comes from the publisher record. The index holds no generation time, so the same files always give the same bytes.
 

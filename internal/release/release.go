@@ -286,23 +286,33 @@ func changesBlockIndex(notes string) ([]int, error) {
 				return nil, err
 			}
 			end = found[3]
-		case strings.Contains(line, "ilm:changes") && fenceOpening.MatchString(line):
+		case strings.Contains(line, "ilm:changes") && openingFence(line) != "":
 			return nil, errors.New(changesError)
 		default:
-			if m := fenceOpening.FindStringSubmatch(line); m != nil {
-				other = m[1]
-			}
+			other = openingFence(line)
 		}
 		start = end
 	}
 	return found, nil
 }
 
-// closesFence reports whether line closes a code block opened with fence: the
-// same character, at least as many, and nothing else.
+// openingFence returns the fence that line opens, "" when it opens none. The
+// info string of a backtick fence holds no backtick.
+func openingFence(line string) string {
+	m := fenceOpening.FindStringSubmatch(line)
+	if m == nil || m[1][0] == '`' && strings.Contains(line[len(m[0]):], "`") {
+		return ""
+	}
+	return m[1]
+}
+
+// closesFence reports whether line closes a code block opened with fence: at
+// most three spaces, the same character at least as many times, and nothing
+// else but spaces and tabs.
 func closesFence(line, fence string) bool {
-	line = strings.TrimLeft(line, " ")
-	return strings.HasPrefix(line, fence) && strings.Trim(line, fence[:1]+" \t") == ""
+	indent := len(line) - len(strings.TrimLeft(line, " "))
+	rest, ok := strings.CutPrefix(line[indent:], fence)
+	return indent < 4 && ok && strings.Trim(strings.TrimLeft(rest, fence[:1]), " \t") == ""
 }
 
 // changesBlockAt returns the offsets of the ilm:changes block whose opening

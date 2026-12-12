@@ -79,6 +79,7 @@ func checkReleaseManifest(m *ReleaseManifest) []Violation {
 	out = checkDeclaredArtifacts(out, m, spec.Deployment.Kubernetes)
 	out = checkDeclaredExternal(out, m.Artifacts.External, spec.Deployment.External)
 	out = checkArchitectures(out, m.Artifacts, spec.Compatibility.Architectures)
+	out = checkRanges(out, spec.Compatibility, "descriptor", "spec", "compatibility")
 	out = checkArtifactSignatures(out, m)
 	if metadata, _ := m.Descriptor["metadata"].(map[string]any); metadata != nil && metadata["id"] != m.ID {
 		out = append(out, Violation{Path: "/descriptor/metadata/id", Message: fmt.Sprintf("is not the manifest id %s", m.ID)})
@@ -263,21 +264,28 @@ func declaredSpec(d map[string]any) spec {
 func checkAdvisory(a *Advisory) []Violation {
 	var out []Violation
 	if a.Affects != "" {
-		if _, err := semver.NewConstraint(a.Affects); err != nil {
-			out = append(out, Violation{Path: "/affects", Message: fmt.Sprintf("%q is not a version range: %v", a.Affects, err)})
+		if err := compat.ParseRange(a.Affects); err != nil {
+			out = append(out, Violation{Path: "/affects", Message: err.Error()})
 		}
 	}
 	if c := a.Action.Compatibility; c != nil {
-		for _, r := range []struct{ field, expr string }{{"platform", c.Platform}, {"operator", c.Operator}, {"kubernetes", c.Kubernetes}} {
-			if r.expr == "" {
-				continue
-			}
-			if err := compat.ParseRange(r.expr); err != nil {
-				out = append(out, Violation{Path: schemacheck.Pointer("action", "compatibility", r.field), Message: err.Error()})
-			}
-		}
+		out = checkRanges(out, *c, "action", "compatibility")
 	}
 	return checkTime(out, a.Published, "published")
+}
+
+// checkRanges requires the platform, operator and kubernetes ranges of c that
+// are set to be version ranges some version satisfies.
+func checkRanges(out []Violation, c descriptor.Compatibility, at ...string) []Violation {
+	for _, r := range []struct{ field, expr string }{{"platform", c.Platform}, {"operator", c.Operator}, {"kubernetes", c.Kubernetes}} {
+		if r.expr == "" {
+			continue
+		}
+		if err := compat.ParseRange(r.expr); err != nil {
+			out = append(out, Violation{Path: schemacheck.Pointer(append(at, r.field)...), Message: err.Error()})
+		}
+	}
+	return out
 }
 
 func checkPublisher(p *Publisher) []Violation {
