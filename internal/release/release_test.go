@@ -411,6 +411,18 @@ func TestParseNotesKeepsExamplesInOtherFences(t *testing.T) {
 
 func TestParseNotesReadsFencesAsCommonMarkDoes(t *testing.T) {
 	example := "```yaml ilm:changes\n- {type: breaking, summary: An example.}\n```\n"
+	entry := "```yaml ilm:changes\n- {type: fixed, summary: A real fix.}\n"
+	for name, closer := range map[string]string{
+		"longer closing fence":   "`````",
+		"indented closing fence": "   ```",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, changes, err := ParseNotes("Notes.\n\n" + entry + closer + "\n\nMore notes.\n")
+			if err != nil || len(changes) != 1 || got != "Notes.\n\nMore notes." {
+				t.Errorf("got %q %v %v", got, changes, err)
+			}
+		})
+	}
 	for name, notes := range map[string]string{
 		"closer indented four spaces": "```text\n    ```\n" + example,
 		"closer with a backtick":      "```text\n``` `\n" + example,

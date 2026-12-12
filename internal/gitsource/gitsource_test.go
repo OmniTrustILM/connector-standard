@@ -160,18 +160,23 @@ func TestExtractKeepsLinksInsideTheTree(t *testing.T) {
 		"up":          {"120000", "docs"},
 		"sub/module":  {"160000", strings.Repeat("1", 40)},
 		"docs/run.sh": {"100755", "#!/bin/sh\n"},
+		"docs/sub/b":  {"100644", "b\n"},
+		"deep":        {"120000", "docs/sub"},
+		"back":        {"120000", "deep/../../docs/a.md"},
 	})
 	dst := t.TempDir()
 	if err := Extract(context.Background(), repo, commit, dst); err != nil {
 		t.Fatal(err)
 	}
-	for link, want := range map[string]string{"docs/link": "a.md", "up": "docs"} {
+	for link, want := range map[string]string{"docs/link": "a.md", "up": "docs", "back": "deep/../../docs/a.md"} {
 		if got, err := os.Readlink(filepath.Join(dst, link)); err != nil || got != want {
 			t.Errorf("%s: %q %v", link, got, err)
 		}
 	}
-	if got, err := os.ReadFile(filepath.Join(dst, "up", "link")); err != nil || string(got) != "a\n" {
-		t.Errorf("up/link: %q %v", got, err)
+	for _, link := range []string{"up/link", "back"} {
+		if got, err := os.ReadFile(filepath.Join(dst, link)); err != nil || string(got) != "a\n" {
+			t.Errorf("%s: %q %v", link, got, err)
+		}
 	}
 }
 

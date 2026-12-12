@@ -256,7 +256,6 @@ func readFile(dir, rel string) ([]byte, error) {
 
 var (
 	changesOpening = regexp.MustCompile("^```yaml ilm:changes[ \t]*$")
-	changesClosing = regexp.MustCompile("^```[ \t]*$")
 	fenceOpening   = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
 )
 
@@ -330,7 +329,7 @@ func changesBlockAt(notes string, start, end int) ([]int, error) {
 func closingLine(notes string, start int) int {
 	for start < len(notes) {
 		end := lineEnd(notes, start)
-		if changesClosing.MatchString(strings.TrimRight(notes[start:end], "\r\n")) {
+		if closesFence(strings.TrimRight(notes[start:end], "\r\n"), "```") {
 			return start
 		}
 		start = end

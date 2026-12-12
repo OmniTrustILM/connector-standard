@@ -293,7 +293,7 @@ func writeEntry(root *os.Root, e entry, r io.Reader, size int64, links map[strin
 		if _, err := io.ReadFull(r, target); err != nil {
 			return err
 		}
-		if path.IsAbs(string(target)) || !filepath.IsLocal(path.Join(path.Dir(e.path), string(target))) {
+		if path.IsAbs(string(target)) {
 			return fmt.Errorf("the link to %q points outside the repository", target)
 		}
 		links[e.path] = string(target)
