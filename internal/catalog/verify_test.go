@@ -257,6 +257,36 @@ func writeOtherPublisher(t *testing.T, dir, rel string) {
 	catalogtest.WriteFile(t, dir, rel, strings.Replace(string(raw), "publisher: example\n", "publisher: other\n", 1))
 }
 
+func TestVerifyRefusesRecordsOfAnotherKindOrAPIVersion(t *testing.T) {
+	const advisoryPath = "products/example/example-authority-connector/advisories/1.yaml"
+	const publisherPath = "publishers/example.yaml"
+	cases := map[string]struct {
+		rel, old, new string
+		sum           func(index *catalog.Index) *string
+		want          string
+	}{
+		"publisher of another kind": {publisherPath, "kind: Publisher\n", "kind: Advisory\n",
+			func(index *catalog.Index) *string { return &index.Publishers[0].SHA256 },
+			"the file is a catalog.otilm.com/v1 Advisory, not a catalog.otilm.com/v1 Publisher"},
+		"release of another apiVersion": {releasePath, "apiVersion: catalog.otilm.com/v1\n", "apiVersion: catalog.otilm.com/v2\n",
+			func(index *catalog.Index) *string { return &index.Products[0].Releases[0].SHA256 },
+			"the file is a catalog.otilm.com/v2 ReleaseManifest, not a catalog.otilm.com/v1 ReleaseManifest"},
+		"advisory of another kind": {advisoryPath, "kind: Advisory\n", "kind: Publisher\n",
+			func(index *catalog.Index) *string { return &index.Products[0].Advisories[0].SHA256 },
+			"the file is a catalog.otilm.com/v1 Publisher, not a catalog.otilm.com/v1 Advisory"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir, key := signedCatalog(t, "")
+			replaceInFile(t, dir, tc.rel, tc.old, tc.new)
+			editIndex(t, dir, key, func(index *catalog.Index) { *tc.sum(index) = sha256File(t, dir, tc.rel) })
+			if err := verify(dir, key); err == nil || !strings.Contains(err.Error(), tc.rel+": "+tc.want) {
+				t.Errorf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestVerifyRefusesTheSameKeyUnderTwoIDs(t *testing.T) {
 	dir, key := signedCatalog(t, "")
 	copyFile(t, dir, "keys/catalog-2026.pub", "keys/catalog-2027.pub")

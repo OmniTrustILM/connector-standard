@@ -221,6 +221,39 @@ func TestCarriedArtifactsNeedSignaturesWhetherDeclaredOrNot(t *testing.T) {
 	}
 }
 
+func TestCarriedImagesMustBeTheDeclaredRepositories(t *testing.T) {
+	const helper = "registry.example.com/example/example-helper:1.0.0"
+	tests := []struct {
+		name, declared, companionRef string
+		want                         []string
+	}{
+		{"same repositories at other tags", "registry.example.com/example/example-authority-connector:1.0", "registry.example.com/example/example-helper", nil},
+		{"same repository by digest", "registry.example.com/example/example-authority-connector@sha256:" + strings.Repeat("e", 64), "registry.example.com/example/example-helper", nil},
+		{"other image repository", "registry.example.com/example/other-connector:1.2.0", "registry.example.com/example/example-helper", []string{"/artifacts/image/ref"}},
+		{"other companion repository", "registry.example.com/example/example-authority-connector", "registry.example.com/example/other-helper", []string{"/artifacts/companionImages/0/ref"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ParseReleaseManifest(readTestdata(t, "valid", "release-manifest.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			k := m.Descriptor["spec"].(map[string]any)["deployment"].(map[string]any)["kubernetes"].(map[string]any)
+			k["image"] = tt.declared
+			k["companionImages"] = []any{helper}
+			m.Artifacts.CompanionImages = []CompanionImage{{Name: helper, Image: Image{Ref: tt.companionRef, Tag: "1.0.0"}}}
+			m.Signatures.CompanionImages = []CompanionSignature{{Name: helper, KeyID: m.Signatures.Image.KeyID}}
+			var got []string
+			for _, v := range checkReleaseManifest(m) {
+				got = append(got, v.Path)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("violations at %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func pemOf(t *testing.T, key any) []byte {
 	t.Helper()
 	der, err := x509.MarshalPKIXPublicKey(key)

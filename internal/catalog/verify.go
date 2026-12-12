@@ -278,12 +278,18 @@ func publisherIdentityOf(data []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := checkHead(p.APIVersion, p.Kind, "Publisher"); err != nil {
+		return "", err
+	}
 	return publisherIdentity(p.Publisher), nil
 }
 
 func manifestIdentity(data []byte) (string, error) {
 	m, err := ParseReleaseManifest(data)
 	if err != nil {
+		return "", err
+	}
+	if err := checkHead(m.APIVersion, m.Kind, "ReleaseManifest"); err != nil {
 		return "", err
 	}
 	return releaseIdentity(m.Publisher, m.ID, m.Version), nil
@@ -294,7 +300,18 @@ func advisoryIdentityOf(data []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := checkHead(a.APIVersion, a.Kind, "Advisory"); err != nil {
+		return "", err
+	}
 	return advisoryIdentity(a.Publisher, a.ID, a.Number, a.Revision), nil
+}
+
+// checkHead requires a record of kind in the catalog apiVersion.
+func checkHead(gotAPIVersion, gotKind, kind string) error {
+	if gotAPIVersion != apiVersion || gotKind != kind {
+		return fmt.Errorf("the file is a %s %s, not a %s %s", gotAPIVersion, gotKind, apiVersion, kind)
+	}
+	return nil
 }
 
 // checkIdentity checks that a publisher, a release or an advisory is at its

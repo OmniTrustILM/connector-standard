@@ -19,11 +19,14 @@ import (
 	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
 	"github.com/OmniTrustILM/connector-standard/internal/rules"
 	"github.com/OmniTrustILM/connector-standard/internal/schemacheck"
+	"github.com/google/go-containerregistry/pkg/name"
 	"go.yaml.in/yaml/v3"
 )
 
 // MaxIconSize is the largest icon a release manifest may carry, in bytes.
 const MaxIconSize = 65536
+
+const iconDataPath = "/icon/data"
 
 // ParsePublicKey reads a PEM public key and accepts only ECDSA on P-256 or a
 // larger NIST curve.
@@ -88,12 +91,12 @@ func checkReleaseManifest(m *ReleaseManifest) []Violation {
 		decoded, err := base64.StdEncoding.DecodeString(m.Icon.Data)
 		switch {
 		case err != nil:
-			out = append(out, Violation{Path: "/icon/data", Message: "not base64: " + err.Error()})
+			out = append(out, Violation{Path: iconDataPath, Message: "not base64: " + err.Error()})
 		case len(decoded) > MaxIconSize:
-			out = append(out, Violation{Path: "/icon/data", Message: fmt.Sprintf("icon is %d bytes, more than %d", len(decoded), MaxIconSize)})
+			out = append(out, Violation{Path: iconDataPath, Message: fmt.Sprintf("icon is %d bytes, more than %d", len(decoded), MaxIconSize)})
 		default:
 			if err := rules.CheckIconData(m.Icon.MediaType, decoded); err != nil {
-				out = append(out, Violation{Path: "/icon/data", Message: err.Error()})
+				out = append(out, Violation{Path: iconDataPath, Message: err.Error()})
 			}
 		}
 	}
@@ -112,8 +115,16 @@ func checkDeclaredArtifacts(out []Violation, m *ReleaseManifest) []Violation {
 			out = append(out, Violation{Path: schemacheck.Pointer(at...), Message: "the descriptor declares it, the manifest does not carry it"})
 		}
 	}
+	elsewhere := func(ref, declared string, at ...string) {
+		if repository(ref) != repository(declared) {
+			out = append(out, Violation{Path: schemacheck.Pointer(at...), Message: fmt.Sprintf("%s is not the repository of the declared image %s", ref, declared)})
+		}
+	}
 	if k.Image != "" {
 		missing(m.Artifacts.Image != nil, "artifacts", "image")
+		if m.Artifacts.Image != nil {
+			elsewhere(m.Artifacts.Image.Ref, k.Image, "artifacts", "image", "ref")
+		}
 	}
 	if k.Chart.Name != "" || k.Chart.Path != "" {
 		missing(m.Artifacts.Chart != nil, "artifacts", "chart")
@@ -122,9 +133,23 @@ func checkDeclaredArtifacts(out []Violation, m *ReleaseManifest) []Violation {
 		missing(m.Artifacts.OperatorManifest != nil, "artifacts", "operatorManifest")
 	}
 	for _, c := range k.CompanionImages {
-		missing(slices.ContainsFunc(m.Artifacts.CompanionImages, func(i CompanionImage) bool { return i.Name == c }), "artifacts", "companionImages")
+		i := slices.IndexFunc(m.Artifacts.CompanionImages, func(i CompanionImage) bool { return i.Name == c })
+		missing(i >= 0, "artifacts", "companionImages")
+		if i >= 0 {
+			elsewhere(m.Artifacts.CompanionImages[i].Ref, c, "artifacts", "companionImages", strconv.Itoa(i), "ref")
+		}
 	}
 	return out
+}
+
+// repository returns the repository of an image reference without its tag or
+// digest.
+func repository(ref string) string {
+	parsed, err := name.ParseReference(ref)
+	if err != nil {
+		return ref
+	}
+	return parsed.Context().Name()
 }
 
 // checkArtifactSignatures requires a signature for every image, companion

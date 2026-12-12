@@ -300,6 +300,12 @@ func TestBuildIndexRefuses(t *testing.T) {
 		"key file that is not a key": {func(t *testing.T, dir string) {
 			catalogtest.WriteFile(t, dir, "keys/catalog-2026.pub", "not a key\n")
 		}, "keys/catalog-2026.pub: not a PEM public key"},
+		"publisher record of another kind": {func(t *testing.T, dir string) {
+			replaceInFile(t, dir, "publishers/example.yaml", "kind: Publisher\n", "kind: Advisory\n")
+		}, "publishers/example.yaml: /kind:"},
+		"manifest of another apiVersion": {func(t *testing.T, dir string) {
+			replaceInFile(t, dir, "products/example/example-authority-connector/releases/1.0.0.yaml", "apiVersion: catalog.otilm.com/v1\n", "apiVersion: catalog.otilm.com/v2\n")
+		}, "releases/1.0.0.yaml: /apiVersion:"},
 		"invalid catalog.yaml": {func(t *testing.T, dir string) {
 			catalogtest.WriteFile(t, dir, "catalog.yaml", "apiVersion: catalog.otilm.com/v1\nkind: Catalog\nname: Example\nvisibility: public\n")
 		}, "catalog.yaml: /name:"},
@@ -317,6 +323,15 @@ func TestBuildIndexRefuses(t *testing.T) {
 			}
 		})
 	}
+}
+
+func replaceInFile(t *testing.T, dir, rel, old, new string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalogtest.WriteFile(t, dir, rel, strings.Replace(string(raw), old, new, 1))
 }
 
 func TestBuildIndexMissingDir(t *testing.T) {
