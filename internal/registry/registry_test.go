@@ -482,3 +482,14 @@ func TestReferrersOfOtherTypesDoNotCountTowardsTheLimit(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestImageRefusesAnIndexWithoutPlatforms(t *testing.T) {
+	reg := registrytest.New(t)
+	priv, pub := registrytest.NewKey(t)
+	digest := reg.PushIndex(t, "example/app:1.0.0")
+	reg.Sign(t, "example/app", digest, priv)
+	_, err := New([]Key{parseKey(t, pub)}).Image(context.Background(), reg.Host+"/example/app:1.0.0")
+	if err == nil || !strings.Contains(err.Error(), "no runnable platform") {
+		t.Errorf("got %v", err)
+	}
+}

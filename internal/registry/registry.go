@@ -178,6 +178,9 @@ func (c *Client) platforms(ctx context.Context, repo name.Repository, desc *remo
 		}
 		out = append(out, p)
 	}
+	if len(out) == 0 {
+		return nil, errors.New("the index has no runnable platform manifest")
+	}
 	return out, nil
 }
 
