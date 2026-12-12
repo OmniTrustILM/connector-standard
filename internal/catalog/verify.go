@@ -2,8 +2,9 @@ package catalog
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ecdsa"
-	"crypto/sha256"
+	_ "crypto/sha512"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,10 +17,15 @@ import (
 	"time"
 )
 
-const (
-	bundleMediaType = "application/vnd.dev.sigstore.bundle.v0.3+json"
-	digestSHA256    = "SHA2_256"
-)
+const bundleMediaType = "application/vnd.dev.sigstore.bundle.v0.3+json"
+
+// digestAlgorithms maps the message digest algorithms a bundle may name to
+// their hash.
+var digestAlgorithms = map[string]crypto.Hash{
+	"SHA2_256": crypto.SHA256,
+	"SHA2_384": crypto.SHA384,
+	"SHA2_512": crypto.SHA512,
+}
 
 // messageSignature is the content of a cosign sign-blob bundle that
 // verification reads.
@@ -50,11 +56,17 @@ func verifyBlob(key *ecdsa.PublicKey, data, bundle []byte) error {
 	if err := json.Unmarshal(b["messageSignature"], &msg); err != nil {
 		return fmt.Errorf("message signature: %w", err)
 	}
-	sum := sha256.Sum256(data)
-	if msg.MessageDigest.Algorithm != digestSHA256 || !bytes.Equal(msg.MessageDigest.Digest, sum[:]) {
+	h, ok := digestAlgorithms[msg.MessageDigest.Algorithm]
+	if !ok {
+		return fmt.Errorf("message digest algorithm %q is not supported", msg.MessageDigest.Algorithm)
+	}
+	hasher := h.New()
+	hasher.Write(data)
+	sum := hasher.Sum(nil)
+	if !bytes.Equal(msg.MessageDigest.Digest, sum) {
 		return errors.New("the bundle signs other content")
 	}
-	if !ecdsa.VerifyASN1(key, sum[:], msg.Signature) {
+	if !ecdsa.VerifyASN1(key, sum, msg.Signature) {
 		return errors.New("the signature does not verify")
 	}
 	return nil
@@ -319,24 +331,30 @@ func (v *verifier) checkSigned(rel string, data []byte, keys []signingKey) {
 // the signed index carries its content.
 func (v *verifier) unlisted() {
 	for _, dir := range []string{productsDir, keysDir, publishersDir} {
-		err := fs.WalkDir(v.root.FS(), dir, func(rel string, d fs.DirEntry, err error) error {
-			if errors.Is(err, fs.ErrNotExist) && rel == dir {
-				return fs.SkipDir
-			}
-			if err != nil || d.IsDir() {
-				return err
-			}
-			switch {
-			case !d.Type().IsRegular():
-				v.p.add(rel, "not a regular file")
-			case rel == keyListFile || v.listed[rel] || v.listed[strings.TrimSuffix(rel, BundleSuffix)] && strings.HasSuffix(rel, BundleSuffix):
-			default:
-				v.p.add(rel, "not listed in %s", IndexFile)
-			}
-			return nil
-		})
-		if err != nil {
-			v.p.add(dir, "%v", err)
+		refuseUnlisted(v.root, &v.p, dir, v.listed, IndexFile)
+	}
+}
+
+// refuseUnlisted adds a problem for every file under dir that is not a regular
+// file, or is neither keys/keys.yaml, a file in listed, nor the bundle of one.
+func refuseUnlisted(root *os.Root, p *problems, dir string, listed map[string]bool, listing string) {
+	err := fs.WalkDir(root.FS(), dir, func(rel string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && rel == dir {
+			return fs.SkipDir
 		}
+		if err != nil || d.IsDir() {
+			return err
+		}
+		switch {
+		case !d.Type().IsRegular():
+			p.add(rel, "not a regular file")
+		case rel == keyListFile || listed[rel] || listed[strings.TrimSuffix(rel, BundleSuffix)] && strings.HasSuffix(rel, BundleSuffix):
+		default:
+			p.add(rel, "not listed in %s", listing)
+		}
+		return nil
+	})
+	if err != nil {
+		p.add(dir, "%v", err)
 	}
 }

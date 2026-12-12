@@ -71,6 +71,9 @@ func checkReleaseManifest(m *ReleaseManifest) []Violation {
 	out := checkVersion(nil, m.Version, "version")
 	out = checkTime(out, m.Source.Date, "source", "date")
 	out = checkDeclaredArtifacts(out, m)
+	if metadata, _ := m.Descriptor["metadata"].(map[string]any); metadata != nil && metadata["id"] != m.ID {
+		out = append(out, Violation{Path: "/descriptor/metadata/id", Message: fmt.Sprintf("is not the manifest id %s", m.ID)})
+	}
 	if om := m.Artifacts.OperatorManifest; om != nil && sha256Hex([]byte(om.Content)) != om.SHA256 {
 		out = append(out, Violation{Path: "/artifacts/operatorManifest/sha256", Message: "is not the sha256 of content"})
 	}

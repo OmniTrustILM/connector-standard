@@ -125,6 +125,16 @@ func TestBuildIndexLifecycleAndTombstone(t *testing.T) {
 	}
 }
 
+func TestBuildIndexLifecycleAdvisoryWithoutSuccessorClearsReplacedBy(t *testing.T) {
+	dir := newCatalog(t)
+	catalogtest.WriteRelease(t, dir, catalogtest.Release{ID: "example-discovery-connector", Version: "2.1.0", Lifecycle: "deprecated", ReplacedBy: "example-next-connector"})
+	catalogtest.WriteLifecycleAdvisory(t, dir, "example-discovery-connector", 1, "deprecated", "example-other-connector")
+	catalogtest.WriteLifecycleAdvisory(t, dir, "example-discovery-connector", 2, "active", "")
+	if p := writeIndex(t, dir).Products[1]; p.Lifecycle != "active" || p.ReplacedBy != "" {
+		t.Errorf("product %+v", p)
+	}
+}
+
 func TestBuildIndexLifecycleAdvisoryAffectsNewestRelease(t *testing.T) {
 	dir := newCatalog(t)
 	catalogtest.WriteAdvisory(t, dir, catalogtest.Advisory{ID: "example-authority-connector", Number: 1, Affects: "1.0.0", Lifecycle: "retired", ReplacedBy: "example-discovery-connector"})
@@ -267,6 +277,12 @@ func TestBuildIndexRefuses(t *testing.T) {
 		"artifact signed with a key the publisher does not list": {func(t *testing.T, dir string) {
 			catalogtest.WriteRelease(t, dir, catalogtest.Release{ID: "example-authority-connector", Version: "1.2.0", KeyID: otherKeyID})
 		}, "releases/1.2.0.yaml: /signatures/image/keyId: " + otherKeyID + " is not a key of publisher example"},
+		"file in keys/ that keys.yaml does not list": {func(t *testing.T, dir string) {
+			catalogtest.WriteFile(t, dir, "keys/catalog-2027.pub", "not a key\n")
+		}, "keys/catalog-2027.pub: not listed in keys/keys.yaml"},
+		"directory under keys": {func(t *testing.T, dir string) {
+			catalogtest.WriteFile(t, dir, "keys/old/catalog-2026.pub", "not a key\n")
+		}, "keys/old/catalog-2026.pub: not listed in keys/keys.yaml"},
 		"key file that is not a key": {func(t *testing.T, dir string) {
 			catalogtest.WriteFile(t, dir, "keys/catalog-2026.pub", "not a key\n")
 		}, "keys/catalog-2026.pub: not a PEM public key"},

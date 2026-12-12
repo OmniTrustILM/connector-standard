@@ -287,14 +287,17 @@ func RepositoryURL(raw string) (string, error) {
 		raw = "https://" + m[1] + "/" + m[2]
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") == "" {
-		return "", fmt.Errorf("repository %q is not a URL", raw)
+	if err != nil {
+		return "", errors.New("the repository is not a URL")
+	}
+	if u.Host == "" || strings.Trim(u.Path, "/") == "" {
+		return "", errors.New("the repository is not a URL")
 	}
 	switch {
 	case u.Scheme == "ssh":
 		u.Scheme, u.User, u.Host = "https", nil, u.Hostname()
 	case u.Scheme != "https":
-		return "", fmt.Errorf("repository %q is not an https URL", raw)
+		return "", fmt.Errorf("repository %q is not an https URL", redact(raw))
 	case u.User != nil:
 		return "", errors.New("the repository URL must not carry credentials")
 	}
@@ -304,11 +307,12 @@ func RepositoryURL(raw string) (string, error) {
 }
 
 // command runs git. Reading a repository uses no system or user configuration,
-// and disables the repository settings that run programs.
+// disables the repository settings that run programs, and ignores replacement
+// refs.
 func command(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	env := []string{"GIT_TERMINAL_PROMPT=0"}
 	if dir != "" {
-		args = append([]string{"-C", dir, "-c", "safe.directory=*", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false"}, args...)
+		args = append([]string{"--no-replace-objects", "-C", dir, "-c", "safe.directory=*", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false"}, args...)
 		env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
 	}
 	bin, err := gitPath()

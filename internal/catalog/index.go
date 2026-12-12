@@ -162,8 +162,10 @@ func (b *indexBuilder) keys() []IndexKey {
 	}
 	var out []IndexKey
 	seen := map[string]string{}
+	listed := map[string]bool{}
 	for _, k := range list.Keys {
 		rel := keysDir + "/" + k.ID + ".pub"
+		listed[rel] = true
 		if slices.ContainsFunc(out, func(e IndexKey) bool { return e.ID == k.ID }) {
 			b.p.add(keyListFile, "key %s is listed twice", k.ID)
 			continue
@@ -184,6 +186,7 @@ func (b *indexBuilder) keys() []IndexKey {
 		seen[fingerprint] = k.ID
 		out = append(out, IndexKey{ID: k.ID, Path: rel, SHA256: sha256Hex(raw), ValidFrom: k.ValidFrom, ValidUntil: k.ValidUntil, Revoked: k.Revoked})
 	}
+	refuseUnlisted(b.root, &b.p, keysDir, listed, keyListFile)
 	slices.SortFunc(out, func(a, b IndexKey) int { return strings.Compare(a.ID, b.ID) })
 	return out
 }
@@ -391,9 +394,7 @@ func (b *indexBuilder) indexProduct(publisher, id string, p *product) IndexProdu
 		out.Advisories = append(out.Advisories, a.entry)
 		if action := a.advisory.Action; action.Type == lifecycleAct && affects(a.advisory, newest.version) {
 			out.Lifecycle = action.Lifecycle
-			if action.ReplacedBy != "" {
-				out.ReplacedBy = action.ReplacedBy
-			}
+			out.ReplacedBy = action.ReplacedBy
 		}
 	}
 	out.Tombstone = out.Lifecycle == "retired"

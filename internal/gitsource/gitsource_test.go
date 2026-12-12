@@ -292,3 +292,34 @@ func TestRepositoryURL(t *testing.T) {
 		}
 	}
 }
+
+func TestRepositoryURLErrorsHideCredentials(t *testing.T) {
+	for _, in := range []string{
+		"http://user:s3cret@git.example.com/example/repo",
+		"https://user:s3cret@git.example.com",
+		"https://user:s3cret@git.example.com:port/example/repo",
+		"ssh-other://user:s3cret@git.example.com/example/repo",
+	} {
+		_, err := RepositoryURL(in)
+		if err == nil || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("%s: got %v", in, err)
+		}
+	}
+}
+
+func TestExtractIgnoresReplacementRefs(t *testing.T) {
+	ctx := context.Background()
+	dir, commit := fixture(t)
+	if err := os.WriteFile(filepath.Join(dir, "run.sh"), []byte("#!/bin/sh\necho replaced\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	replacement := gittest.Commit(t, dir)
+	gittest.Git(t, dir, "replace", commit, replacement)
+	dst := t.TempDir()
+	if err := Extract(ctx, dir, commit, dst); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dst, "run.sh")); err != nil || string(got) != "#!/bin/sh\n" {
+		t.Errorf("run.sh: %q %v", got, err)
+	}
+}

@@ -187,6 +187,16 @@ func TestBuildRefusals(t *testing.T) {
 	}
 }
 
+func TestBuildRefusesACompanionImageMissingAnArchitecture(t *testing.T) {
+	f := newFixture(t)
+	f.reg.Sign(t, sidecar, f.reg.PushIndex(t, sidecar+":amd64-only", "amd64"), f.priv)
+	editDescriptor(t, f.dir, "example-sidecar:2.0.0", "example-sidecar:amd64-only")
+	_, err := f.build(t, f.options())
+	if err == nil || !strings.Contains(err.Error(), sidecar+":amd64-only has no linux/arm64") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestBuildRefusesPathsLeavingTheRepository(t *testing.T) {
 	f := newFixture(t)
 	outside := filepath.Join(t.TempDir(), "outside.svg")
@@ -327,6 +337,15 @@ func TestParseNotes(t *testing.T) {
 	block := "```yaml ilm:changes\n[]\n```\n"
 	if _, _, err := ParseNotes(block + block); err == nil {
 		t.Error("two blocks passed")
+	}
+	if _, _, err := ParseNotes("Notes.\n\n```yaml ilm:changes\n- {type: migration, summary: Run the migration.}\n"); err == nil || !strings.Contains(err.Error(), "closing fence") {
+		t.Errorf("unclosed block: %v", err)
+	}
+	if _, _, err := ParseNotes(block + "Notes.\n```yaml ilm:changes\n[]\n"); err == nil {
+		t.Error("an unclosed block after a closed one passed")
+	}
+	if _, _, err := ParseNotes("```yaml ilm:changes\n[]\n---\n- {type: migration, summary: Run the migration.}\n```\n"); err == nil || !strings.Contains(err.Error(), "exactly one YAML document") {
+		t.Errorf("two documents: %v", err)
 	}
 }
 

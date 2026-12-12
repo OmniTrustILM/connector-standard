@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -100,6 +101,7 @@ func TestInvalidRecords(t *testing.T) {
 		"manifest-missing-chart-signature.yaml":        "/signatures/chart",
 		"manifest-missing-companion.yaml":              "/artifacts/companionImages",
 		"manifest-operator-sha256-mismatch.yaml":       "/artifacts/operatorManifest/sha256",
+		"manifest-id-mismatch.yaml":                    "/descriptor/metadata/id",
 		"advisory-yank-without-not-offered.yaml":       "/reader",
 		"advisory-compatibility-bad-range.yaml":        "/action/compatibility/platform",
 		"index-duplicate-key-id.json":                  "/keys/1/id",
@@ -351,4 +353,64 @@ func TestWrongShapeSkipsGoChecks(t *testing.T) {
 		}
 	}
 	t.Fatalf("no violation at /keys in %v", violations)
+}
+
+func TestRecordsHoldExactlyOneDocument(t *testing.T) {
+	valid := readTestdata(t, "valid", "catalog.yaml")
+	for name, raw := range map[string][]byte{
+		"two documents": append(append([]byte{}, valid...), []byte("---\nname: other-catalog\n")...),
+		"empty":         nil,
+	} {
+		if _, err := ParseCatalog(raw); err == nil {
+			t.Errorf("%s: ParseCatalog passed", name)
+		}
+		if _, err := ValidateCatalog(raw); err == nil {
+			t.Errorf("%s: ValidateCatalog passed", name)
+		}
+	}
+}
+
+func TestVerifyBlobDigestAlgorithms(t *testing.T) {
+	data := []byte("index content\n")
+	bundle := func(key *ecdsa.PrivateKey, h crypto.Hash, algorithm string) []byte {
+		hasher := h.New()
+		hasher.Write(data)
+		digest := hasher.Sum(nil)
+		sig, err := ecdsa.SignASN1(rand.Reader, key, digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := json.Marshal(map[string]any{
+			"mediaType":        bundleMediaType,
+			"messageSignature": map[string]any{"messageDigest": map[string]any{"algorithm": algorithm, "digest": digest}, "signature": sig},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	tests := []struct {
+		name      string
+		curve     elliptic.Curve
+		hash      crypto.Hash
+		algorithm string
+		ok        bool
+	}{
+		{"P-256 with SHA-256", elliptic.P256(), crypto.SHA256, "SHA2_256", true},
+		{"P-384 with SHA-384", elliptic.P384(), crypto.SHA384, "SHA2_384", true},
+		{"P-521 with SHA-512", elliptic.P521(), crypto.SHA512, "SHA2_512", true},
+		{"SHA-384 named SHA2_256", elliptic.P384(), crypto.SHA384, "SHA2_256", false},
+		{"unknown algorithm", elliptic.P256(), crypto.SHA256, "SHA3_256", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			key, err := ecdsa.GenerateKey(tt.curve, rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := verifyBlob(&key.PublicKey, data, bundle(key, tt.hash, tt.algorithm)); (err == nil) != tt.ok {
+				t.Fatalf("err = %v, want ok %v", err, tt.ok)
+			}
+		})
+	}
 }

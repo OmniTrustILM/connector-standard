@@ -89,7 +89,11 @@ func ParseIndex(raw []byte) (*Index, error) {
 	return parse[Index](raw, "index.json")
 }
 
+// parse decodes raw, which must hold exactly one document.
 func parse[T any](raw []byte, name string) (*T, error) {
+	if err := schemacheck.CheckDocuments(raw, name); err != nil {
+		return nil, err
+	}
 	var record T
 	if err := yaml.Unmarshal(raw, &record); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", name, err)
@@ -140,6 +144,9 @@ func validate[T any](raw []byte, file, name string, check func(*T) []Violation) 
 	schemas, err := compiled()
 	if err != nil {
 		return nil, fmt.Errorf("compile catalog schemas: %w", err)
+	}
+	if err := schemacheck.CheckDocuments(raw, name); err != nil {
+		return nil, err
 	}
 	violations, err := schemacheck.Validate(schemas[file], raw, name)
 	if err != nil {

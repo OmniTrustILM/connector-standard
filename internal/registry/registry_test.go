@@ -152,6 +152,20 @@ func TestOversizedBundleIsAnError(t *testing.T) {
 	}
 }
 
+func TestBundlesOfOneReferrerShareTheSizeLimit(t *testing.T) {
+	ctx := context.Background()
+	reg := registrytest.New(t)
+	_, pub := registrytest.NewKey(t)
+	digest := reg.PushChart(t, "charts/example:1.0.0")
+	half := maxBundleSize/2 + 1
+	reg.Attach(t, "charts/example", digest, make([]byte, half), bytes.Repeat([]byte{1}, half))
+
+	_, err := New([]Key{parseKey(t, pub)}).Artifact(ctx, reg.Host+"/charts/example:1.0.0")
+	if err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestVerifyBundle(t *testing.T) {
 	priv, _ := registrytest.NewKey(t)
 	digest := v1.Hash{Algorithm: "sha256", Hex: strings.Repeat("ab", 32)}

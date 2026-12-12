@@ -1,10 +1,7 @@
 package descriptor
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
-	"io"
 	"sync"
 
 	"github.com/OmniTrustILM/connector-standard/internal/schemacheck"
@@ -26,21 +23,7 @@ func Parse(raw []byte) (*Descriptor, error) {
 
 // CheckDocuments reports a descriptor that holds no YAML document or more than one.
 func CheckDocuments(raw []byte) error {
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	var doc yaml.Node
-	if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
-		return fmt.Errorf("%s is empty", FileName)
-	} else if err != nil {
-		return fmt.Errorf("parse %s: %w", FileName, err)
-	}
-	err := dec.Decode(&doc)
-	switch {
-	case errors.Is(err, io.EOF):
-		return nil
-	case err != nil:
-		return fmt.Errorf("parse %s: %w", FileName, err)
-	}
-	return fmt.Errorf("%s must hold exactly one YAML document", FileName)
+	return schemacheck.CheckDocuments(raw, FileName)
 }
 
 // Violation is one place where a descriptor breaks a rule; Path is a JSON pointer.

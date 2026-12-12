@@ -166,27 +166,32 @@ func (r *Registry) Sign(t *testing.T, repo string, digest v1.Hash, key *ecdsa.Pr
 	r.Attach(t, repo, digest, Bundle(t, key, digest.Hex))
 }
 
-// Attach pushes bundle as a signature referrer of digest in repo and returns
-// the digest of the referrer manifest.
-func (r *Registry) Attach(t *testing.T, repo string, digest v1.Hash, bundle []byte) v1.Hash {
+// Attach pushes bundles as the layers of one signature referrer of digest in
+// repo and returns the digest of the referrer manifest.
+func (r *Registry) Attach(t *testing.T, repo string, digest v1.Hash, bundles ...[]byte) v1.Hash {
 	t.Helper()
 	repository, err := name.NewRepository(r.Host + "/" + repo)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := static.NewLayer([]byte("{}"), types.MediaType("application/vnd.oci.empty.v1+json"))
-	layer := static.NewLayer(bundle, types.MediaType(bundleMediaType))
-	for _, l := range []v1.Layer{cfg, layer} {
-		if err := remote.WriteLayer(repository, l); err != nil {
+	if err := remote.WriteLayer(repository, cfg); err != nil {
+		t.Fatal(err)
+	}
+	var layers []v1.Descriptor
+	for _, b := range bundles {
+		layer := static.NewLayer(b, types.MediaType(bundleMediaType))
+		if err := remote.WriteLayer(repository, layer); err != nil {
 			t.Fatal(err)
 		}
+		layers = append(layers, descriptor(t, layer))
 	}
 	manifest := v1.Manifest{
 		SchemaVersion: 2,
 		MediaType:     types.OCIManifestSchema1,
 		ArtifactType:  bundleMediaType,
 		Config:        descriptor(t, cfg),
-		Layers:        []v1.Descriptor{descriptor(t, layer)},
+		Layers:        layers,
 		Subject:       &v1.Descriptor{MediaType: types.OCIImageIndex, Digest: digest},
 	}
 	raw, err := json.Marshal(manifest)

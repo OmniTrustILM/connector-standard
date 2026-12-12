@@ -274,7 +274,7 @@ func (c *Client) signer(bundles [][]byte, digest string) (string, bool) {
 }
 
 // bundles returns the Sigstore bundle layers of the referrer manifest digest
-// of subject.
+// of subject, at most maxBundleSize bytes in all.
 func (c *Client) bundles(ctx context.Context, subject name.Digest, digest v1.Hash) ([][]byte, error) {
 	ref := subject.Context().Digest(digest.String())
 	desc, err := c.get(ctx, ref, types.OCIManifestSchema1)
@@ -289,6 +289,7 @@ func (c *Client) bundles(ctx context.Context, subject name.Digest, digest v1.Has
 		return nil, fmt.Errorf("the signature is not attached to %s", subject.DigestStr())
 	}
 	var out [][]byte
+	budget := int64(maxBundleSize)
 	for _, l := range manifest.Layers {
 		if l.MediaType != bundleMediaType {
 			continue
@@ -297,10 +298,11 @@ func (c *Client) bundles(ctx context.Context, subject name.Digest, digest v1.Has
 		if err != nil {
 			return nil, err
 		}
-		raw, err := readLimited(layer, maxBundleSize)
+		raw, err := readLimited(layer, budget)
 		if err != nil {
 			return nil, err
 		}
+		budget -= int64(len(raw))
 		out = append(out, raw)
 	}
 	return out, nil

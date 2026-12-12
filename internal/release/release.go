@@ -24,6 +24,7 @@ import (
 	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
 	"github.com/OmniTrustILM/connector-standard/internal/registry"
 	"github.com/OmniTrustILM/connector-standard/internal/rules"
+	"github.com/OmniTrustILM/connector-standard/internal/schemacheck"
 )
 
 // Options describe one release. Dir holds the repository tree at Source.Commit.
@@ -116,10 +117,8 @@ func kubernetes(ctx context.Context, opts Options, reg *registry.Client, d *desc
 		if err != nil {
 			return err
 		}
-		for _, arch := range d.Spec.Compatibility.Architectures {
-			if !slices.ContainsFunc(img.Platforms, func(p catalog.Platform) bool { return p.OS == "linux" && p.Arch == arch }) {
-				return fmt.Errorf("image %s:%s has no linux/%s manifest", img.Ref, img.Tag, arch)
-			}
+		if err := hasArchitectures(img, d.Spec.Compatibility.Architectures); err != nil {
+			return err
 		}
 		m.Artifacts.Image = img
 		m.Signatures.Image = &catalog.Signature{KeyID: keyID}
@@ -127,6 +126,9 @@ func kubernetes(ctx context.Context, opts Options, reg *registry.Client, d *desc
 	for _, c := range k.CompanionImages {
 		img, keyID, err := companion(ctx, reg, c, tag)
 		if err != nil {
+			return err
+		}
+		if err := hasArchitectures(img, d.Spec.Compatibility.Architectures); err != nil {
 			return err
 		}
 		m.Artifacts.CompanionImages = append(m.Artifacts.CompanionImages, catalog.CompanionImage{Name: c, Image: *img})
@@ -138,6 +140,16 @@ func kubernetes(ctx context.Context, opts Options, reg *registry.Client, d *desc
 	}
 	m.Artifacts.Chart = chart
 	m.Signatures.Chart = &catalog.Signature{KeyID: keyID}
+	return nil
+}
+
+// hasArchitectures requires a linux manifest in img for every architecture in archs.
+func hasArchitectures(img *catalog.Image, archs []string) error {
+	for _, arch := range archs {
+		if !slices.ContainsFunc(img.Platforms, func(p catalog.Platform) bool { return p.OS == "linux" && p.Arch == arch }) {
+			return fmt.Errorf("image %s:%s has no linux/%s manifest", img.Ref, img.Tag, arch)
+		}
+	}
 	return nil
 }
 
@@ -242,12 +254,18 @@ func readFile(dir, rel string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-var changesBlock = regexp.MustCompile("(?ms)^```yaml ilm:changes[ \t]*\r?\n(.*?)^```[ \t]*(?:\r?\n|\\z)")
+var (
+	changesBlock   = regexp.MustCompile("(?ms)^```yaml ilm:changes[ \t]*\r?\n(.*?)^```[ \t]*(?:\r?\n|\\z)")
+	changesOpening = regexp.MustCompile("(?m)^```yaml ilm:changes[ \t]*\r?$")
+)
 
 // ParseNotes returns the release notes without their ilm:changes block, and
 // the changes that block lists.
 func ParseNotes(notes string) (string, []catalog.Change, error) {
 	blocks := changesBlock.FindAllStringSubmatchIndex(notes, -1)
+	if len(changesOpening.FindAllStringIndex(notes, -1)) > len(blocks) {
+		return "", nil, errors.New("an ilm:changes block in the release notes has no closing fence")
+	}
 	if len(blocks) == 0 {
 		return strings.TrimSpace(notes), nil, nil
 	}
@@ -255,7 +273,11 @@ func ParseNotes(notes string) (string, []catalog.Change, error) {
 		return "", nil, errors.New("the release notes hold more than one ilm:changes block")
 	}
 	b := blocks[0]
-	dec := yaml.NewDecoder(strings.NewReader(notes[b[2]:b[3]]))
+	block := notes[b[2]:b[3]]
+	if err := schemacheck.CheckDocuments([]byte(block), "ilm:changes block"); err != nil {
+		return "", nil, err
+	}
+	dec := yaml.NewDecoder(strings.NewReader(block))
 	dec.KnownFields(true)
 	var changes []catalog.Change
 	if err := dec.Decode(&changes); err != nil {

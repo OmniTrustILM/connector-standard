@@ -12,7 +12,7 @@ Every record is a YAML file with `apiVersion: catalog.otilm.com/v1` and a `kind`
 
 - `publisher`, `id` and `version`: the product and the release. The version carries no build metadata (`+...`).
 - `source`: repository URL, commit, tag, commit time and visibility (`public`, `internal` or `private`).
-- `descriptor`: the released `connector.yaml`, as it was at the commit.
+- `descriptor`: the released `connector.yaml`, as it was at the commit. Its `metadata.id` is the manifest's `id`.
 - `icon`: the icon as base64, at most 64 KB.
 - `artifacts`: the image with its index digest and one digest per platform, companion images, the chart reference, version and digest, the operator manifest with its content and sha256, and the installers of an external deployment with their sha256. Every image, companion image, chart and operator manifest the descriptor's Kubernetes deployment declares must be here, and the operator manifest's `sha256` must be the sha256 of its `content`.
 - `signatures`: the id of the key that verified each image and the chart, one for every image, companion image and chart in `artifacts`. A key id is `sha256:` and the sha256 of the public key in PKIX DER form, and must be a key of the publisher's record.
@@ -71,7 +71,7 @@ It reads the repository with `git`, so the repository can be on any Git host:
 It then:
 
 1. Runs the same check as `connector-check check` without `--url`, with the latest rules and with chart rendering, on the files at the commit. Any error finding refuses the release.
-2. Resolves the image, each companion image and the chart in their registries and records their digests. Every architecture in `spec.compatibility.architectures` needs a `linux/<arch>` image.
+2. Resolves the image, each companion image and the chart in their registries and records their digests. Every architecture in `spec.compatibility.architectures` needs a `linux/<arch>` manifest in the image and in each companion image.
 3. Verifies the signature of each image and of the chart with the given keys. A signature is a cosign Sigstore bundle attached to the digest as an OCI referrer; no transparency log is used.
 4. Reads the icon and the operator manifest, takes the structured changes out of the release notes, and writes the manifest. The manifest must validate against its schema.
 
@@ -210,7 +210,7 @@ An advisory's `action` is one of:
 - `yank`: the affected releases are withdrawn. Its `reader` must hold both `notOffered` and `warn`.
 - `compatibility`: a corrected `compatibility` block, in the descriptor's form and with the same version range rules, for the affected releases.
 - `testedWith`: further tested versions of a `target`.
-- `lifecycle`: a new lifecycle state, with `replacedBy` when it names a successor. The highest-numbered lifecycle advisory whose `affects` range contains the newest release sets the product's state in the index; one that affects only older releases applies to those releases alone.
+- `lifecycle`: a new lifecycle state, with `replacedBy` when it names a successor. The highest-numbered lifecycle advisory whose `affects` range contains the newest release sets the product's state and `replacedBy` in the index, clearing `replacedBy` when it names no successor; one that affects only older releases applies to those releases alone.
 
 `reader` says what a reader must do with the affected releases; an empty list means the advisory is information only:
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -56,6 +57,26 @@ func Validate(s *jsonschema.Schema, raw []byte, name string) ([]Violation, error
 		return nil, err
 	}
 	return collect(verr, nil), nil
+}
+
+// CheckDocuments reports raw holding no YAML document or more than one; name
+// labels raw in errors.
+func CheckDocuments(raw []byte, name string) error {
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	var doc yaml.Node
+	if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+		return fmt.Errorf("%s is empty", name)
+	} else if err != nil {
+		return fmt.Errorf("parse %s: %w", name, err)
+	}
+	err := dec.Decode(&doc)
+	switch {
+	case errors.Is(err, io.EOF):
+		return nil
+	case err != nil:
+		return fmt.Errorf("parse %s: %w", name, err)
+	}
+	return fmt.Errorf("%s must hold exactly one YAML document", name)
 }
 
 func toJSONValue(raw []byte, name string) (any, error) {
