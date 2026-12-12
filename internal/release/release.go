@@ -281,11 +281,10 @@ func changesBlockIndex(notes string) ([]int, error) {
 			if found != nil {
 				return nil, errors.New("the release notes hold more than one ilm:changes block")
 			}
-			closing := closingLine(notes, end)
-			if closing < 0 {
-				return nil, errors.New(changesError)
+			var err error
+			if found, err = changesBlockAt(notes, start, end); err != nil {
+				return nil, err
 			}
-			found = []int{start, end, closing, lineEnd(notes, closing)}
 			end = found[3]
 		case strings.Contains(line, "ilm:changes") && fenceOpening.MatchString(line):
 			return nil, errors.New(changesError)
@@ -304,6 +303,16 @@ func changesBlockIndex(notes string) ([]int, error) {
 func closesFence(line, fence string) bool {
 	line = strings.TrimLeft(line, " ")
 	return strings.HasPrefix(line, fence) && strings.Trim(line, fence[:1]+" \t") == ""
+}
+
+// changesBlockAt returns the offsets of the ilm:changes block whose opening
+// line runs from start to end.
+func changesBlockAt(notes string, start, end int) ([]int, error) {
+	closing := closingLine(notes, end)
+	if closing < 0 {
+		return nil, errors.New(changesError)
+	}
+	return []int{start, end, closing, lineEnd(notes, closing)}, nil
 }
 
 // closingLine returns the start of the first line from start on that closes
