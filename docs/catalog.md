@@ -99,7 +99,7 @@ Release notes are free markdown. A change a consumer must act on also gets a str
 See the documentation for details.
 ````
 
-`release-manifest` stores the entries in `changes` and removes the block from `releaseNotes`. The block is optional, at most one block is allowed, and an entry with an unknown field is an error.
+`release-manifest` stores the entries in `changes` and removes the block from `releaseNotes`. The block is optional, at most one block is allowed, and an entry with an unknown field is an error. A block shown inside another code block, as in the example above, is part of the notes.
 
 ## Releasing into a catalog
 
