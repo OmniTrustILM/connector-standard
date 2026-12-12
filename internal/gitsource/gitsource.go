@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/text/cases"
@@ -35,6 +36,13 @@ var (
 	maxTreeBytes   int64 = 256 << 20
 )
 
+const (
+	quiet        = "--quiet"
+	endOfOptions = "--end-of-options"
+)
+
+var gitPath = sync.OnceValues(func() (string, error) { return exec.LookPath("git") })
+
 var urlCredentials = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]*@`)
 
 // redact removes the user information of every URL in s.
@@ -44,7 +52,7 @@ func redact(s string) string {
 
 // Clone clones the repository at source into dir as a bare repository.
 func Clone(ctx context.Context, source, dir string) error {
-	if _, err := git(ctx, "", "clone", "--quiet", "--bare", "--", source, dir); err != nil {
+	if _, err := git(ctx, "", "clone", quiet, "--bare", "--", source, dir); err != nil {
 		return fmt.Errorf("clone %s: %w", redact(source), err)
 	}
 	return nil
@@ -53,13 +61,13 @@ func Clone(ctx context.Context, source, dir string) error {
 // Resolve returns the commit ref names in repo, the tag when ref is a tag, and
 // the commit time.
 func Resolve(ctx context.Context, repo, ref string) (Revision, error) {
-	out, err := git(ctx, repo, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
+	out, err := git(ctx, repo, "rev-parse", "--verify", quiet, endOfOptions, ref+"^{commit}")
 	if err != nil {
 		return Revision{}, fmt.Errorf("ref %q does not name a commit", ref)
 	}
 	rev := Revision{Commit: strings.TrimSpace(string(out))}
 	tag := strings.TrimPrefix(ref, "refs/tags/")
-	if _, err := git(ctx, repo, "rev-parse", "--verify", "--quiet", "--end-of-options", "refs/tags/"+tag+"^{commit}"); err == nil {
+	if _, err := git(ctx, repo, "rev-parse", "--verify", quiet, endOfOptions, "refs/tags/"+tag+"^{commit}"); err == nil {
 		rev.Tag = tag
 	}
 	out, err = git(ctx, repo, "cat-file", "commit", rev.Commit)
@@ -103,7 +111,7 @@ type entry struct {
 func Extract(ctx context.Context, repo, commit, dst string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := command(ctx, repo, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit)
+	cmd := command(ctx, repo, "ls-tree", "-r", "-z", "--full-tree", endOfOptions, commit)
 	entries, err := stream(cmd, cancel, readEntries)
 	if err != nil {
 		return err
@@ -303,7 +311,11 @@ func command(ctx context.Context, dir string, args ...string) *exec.Cmd {
 		args = append([]string{"-C", dir, "-c", "safe.directory=*", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false"}, args...)
 		env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
 	}
-	cmd := exec.CommandContext(ctx, "git", args...)
+	bin, err := gitPath()
+	cmd := exec.CommandContext(ctx, bin, args...)
+	if err != nil {
+		cmd.Err = fmt.Errorf("find git: %w", err)
+	}
 	cmd.Env = append(os.Environ(), env...)
 	return cmd
 }

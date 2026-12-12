@@ -9,7 +9,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/sha256"
-	_ "crypto/sha512"
+	_ "crypto/sha512" // registers SHA-384 and SHA-512 for P-384 and P-521 signatures
 	"crypto/x509"
 	_ "embed"
 	"encoding/base64"
@@ -251,18 +251,26 @@ func (c *Client) verify(ctx context.Context, d name.Digest) (string, error) {
 			continue
 		}
 		found += len(bundles)
-		for _, b := range bundles {
-			for _, k := range c.keys {
-				if verifyBundle(k.pub, b, d.DigestStr()) == nil {
-					return k.ID, nil
-				}
-			}
+		if id, ok := c.signer(bundles, d.DigestStr()); ok {
+			return id, nil
 		}
 	}
 	if found == 0 && len(problems) == 0 {
 		return "", fmt.Errorf("%s is not signed", d.DigestStr())
 	}
 	return "", errors.Join(append([]error{fmt.Errorf("no signature of %s verifies with the given keys", d.DigestStr())}, problems...)...)
+}
+
+// signer returns the id of a key that verifies one of bundles for digest.
+func (c *Client) signer(bundles [][]byte, digest string) (string, bool) {
+	for _, b := range bundles {
+		for _, k := range c.keys {
+			if verifyBundle(k.pub, b, digest) == nil {
+				return k.ID, true
+			}
+		}
+	}
+	return "", false
 }
 
 // bundles returns the Sigstore bundle layers of the referrer manifest digest

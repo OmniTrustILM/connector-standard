@@ -21,7 +21,11 @@ func Git(t *testing.T, dir string, args ...string) string {
 // trimmed output.
 func GitInput(t *testing.T, dir, input string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	bin, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatalf("find git: %v", err)
+	}
+	cmd := exec.Command(bin, append([]string{"-C", dir}, args...)...)
 	cmd.Stdin = strings.NewReader(input)
 	cmd.Env = append(os.Environ(),
 		"GIT_AUTHOR_NAME=Example", "GIT_AUTHOR_EMAIL=dev@example.com", "GIT_AUTHOR_DATE="+CommitTime,

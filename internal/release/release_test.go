@@ -133,6 +133,12 @@ func TestBuildHappyPath(t *testing.T) {
 	if len(m.Changes) != 2 || strings.Contains(m.ReleaseNotes, "ilm:changes") {
 		t.Errorf("notes %q, changes %+v", m.ReleaseNotes, m.Changes)
 	}
+	checkEncoding(t, m)
+}
+
+// checkEncoding checks that m encodes the same twice, with the keys in order.
+func checkEncoding(t *testing.T, m *catalog.ReleaseManifest) {
+	t.Helper()
 	raw, err := Encode(m)
 	if err != nil {
 		t.Fatal(err)

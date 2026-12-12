@@ -20,6 +20,8 @@ import (
 	"github.com/OmniTrustILM/connector-standard/internal/catalog"
 )
 
+const authorityID = "example-authority-connector"
+
 // Repository is the source repository of a fixture product.
 func Repository(id string) string { return "https://git.example.com/example/" + id }
 
@@ -42,14 +44,14 @@ func Write(t *testing.T, dir string, keyPEM []byte) {
 	WriteFile(t, dir, "keys/catalog-2026.pub", string(keyPEM))
 	WriteFile(t, dir, "consent.yaml", "apiVersion: catalog.otilm.com/v1\nkind: ConsentList\nentries: []\n")
 	repositories := ""
-	for _, id := range []string{"example-authority-connector", "example-discovery-connector", "example-internal-connector"} {
+	for _, id := range []string{authorityID, "example-discovery-connector", "example-internal-connector"} {
 		repositories += "  - " + Repository(id) + "\n"
 	}
 	indented := "  - |\n    " + strings.ReplaceAll(strings.TrimSpace(string(keyPEM)), "\n", "\n    ") + "\n"
 	WriteFile(t, dir, "publishers/example.yaml", "apiVersion: catalog.otilm.com/v1\nkind: Publisher\npublisher: example\nname: Example Connectors\n"+
 		"repositories:\n"+repositories+"keys:\n"+indented+"support: official\napprovedBy: catalog-maintainer\napproved: \"2026-11-01T00:00:00Z\"\n")
-	WriteRelease(t, dir, Release{ID: "example-authority-connector", Version: "1.0.0"})
-	WriteRelease(t, dir, Release{ID: "example-authority-connector", Version: "1.1.0"})
+	WriteRelease(t, dir, Release{ID: authorityID, Version: "1.0.0"})
+	WriteRelease(t, dir, Release{ID: authorityID, Version: "1.1.0"})
 	WriteRelease(t, dir, Release{ID: "example-discovery-connector", Version: "2.0.0"})
 }
 

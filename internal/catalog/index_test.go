@@ -39,8 +39,10 @@ func writeIndex(t *testing.T, dir string) *catalog.Index {
 	return index
 }
 
-func TestBuildIndexIsDeterministic(t *testing.T) {
-	dir := newCatalog(t)
+// buildTwice builds the index of dir twice and returns it once both builds
+// match and the index is valid.
+func buildTwice(t *testing.T, dir string) []byte {
+	t.Helper()
 	first, changed, err := catalog.BuildIndex(dir, nil)
 	if err != nil || !changed {
 		t.Fatalf("changed %v, err %v", changed, err)
@@ -52,6 +54,12 @@ func TestBuildIndexIsDeterministic(t *testing.T) {
 	if violations, err := catalog.ValidateIndex(first); err != nil || len(violations) > 0 {
 		t.Fatalf("index is invalid: %v %v", violations, err)
 	}
+	return first
+}
+
+func TestBuildIndexIsDeterministic(t *testing.T) {
+	dir := newCatalog(t)
+	first := buildTwice(t, dir)
 	index := writeIndex(t, dir)
 	if index.Serial != 1 || index.Catalog != "example-catalog" || index.Visibility != "public" {
 		t.Errorf("index header %+v", index)

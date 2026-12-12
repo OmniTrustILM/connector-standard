@@ -461,16 +461,7 @@ func encodeAfter(index *Index, base []byte) ([]byte, error) {
 // and an advisory of previous that index leaves out or lists with a lower
 // revision.
 func immutable(previous, index *Index) error {
-	releases := map[string]string{}
-	revisions := map[string]int{}
-	for _, p := range index.Products {
-		for _, r := range p.Releases {
-			releases[r.Path] = r.SHA256
-		}
-		for _, a := range p.Advisories {
-			revisions[a.Path] = a.Revision
-		}
-	}
+	releases, revisions := entriesByPath(index)
 	var p problems
 	for _, product := range previous.Products {
 		for _, r := range product.Releases {
@@ -491,6 +482,22 @@ func immutable(previous, index *Index) error {
 		}
 	}
 	return p.err()
+}
+
+// entriesByPath returns the SHA-256 of every release and the revision of every
+// advisory in index, keyed by path.
+func entriesByPath(index *Index) (map[string]string, map[string]int) {
+	releases := map[string]string{}
+	revisions := map[string]int{}
+	for _, p := range index.Products {
+		for _, r := range p.Releases {
+			releases[r.Path] = r.SHA256
+		}
+		for _, a := range p.Advisories {
+			revisions[a.Path] = a.Revision
+		}
+	}
+	return releases, revisions
 }
 
 func encodeIndex(index *Index) ([]byte, error) {
