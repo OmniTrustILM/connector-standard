@@ -48,6 +48,14 @@ type Chart struct {
 	Digest  string `yaml:"digest" json:"digest"`
 }
 
+// Name returns os/arch, with /variant when p has one.
+func (p Platform) Name() string {
+	if p.Variant == "" {
+		return p.OS + "/" + p.Arch
+	}
+	return p.OS + "/" + p.Arch + "/" + p.Variant
+}
+
 type Image struct {
 	Ref       string     `yaml:"ref" json:"ref"`
 	Tag       string     `yaml:"tag" json:"tag"`
@@ -61,9 +69,10 @@ type CompanionImage struct {
 }
 
 type Platform struct {
-	OS     string `yaml:"os" json:"os"`
-	Arch   string `yaml:"arch" json:"arch"`
-	Digest string `yaml:"digest" json:"digest"`
+	OS      string `yaml:"os" json:"os"`
+	Arch    string `yaml:"arch" json:"arch"`
+	Variant string `yaml:"variant,omitempty" json:"variant,omitempty"`
+	Digest  string `yaml:"digest" json:"digest"`
 }
 
 type OperatorManifest struct {

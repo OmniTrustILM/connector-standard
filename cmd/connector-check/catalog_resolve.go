@@ -226,14 +226,14 @@ func samePlatforms(a, b []catalog.Platform) bool {
 
 func sortedPlatforms(ps []catalog.Platform) []catalog.Platform {
 	return slices.SortedFunc(slices.Values(ps), func(p, q catalog.Platform) int {
-		return cmp.Or(cmp.Compare(p.OS, q.OS), cmp.Compare(p.Arch, q.Arch), cmp.Compare(p.Digest, q.Digest))
+		return cmp.Or(cmp.Compare(p.OS, q.OS), cmp.Compare(p.Arch, q.Arch), cmp.Compare(p.Variant, q.Variant), cmp.Compare(p.Digest, q.Digest))
 	})
 }
 
 func formatPlatforms(ps []catalog.Platform) string {
 	out := make([]string, 0, len(ps))
 	for _, p := range sortedPlatforms(ps) {
-		out = append(out, p.OS+"/"+p.Arch+"@"+p.Digest)
+		out = append(out, p.Name()+"@"+p.Digest)
 	}
 	return strings.Join(out, ", ")
 }

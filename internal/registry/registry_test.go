@@ -14,6 +14,7 @@ import (
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
+	"github.com/OmniTrustILM/connector-standard/internal/catalog"
 	"github.com/OmniTrustILM/connector-standard/internal/registry/registrytest"
 )
 
@@ -338,6 +340,41 @@ func TestImageResolvesPlatformManifests(t *testing.T) {
 				t.Errorf("got %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestImageResolvesArmVariants(t *testing.T) {
+	ctx := context.Background()
+	reg := registrytest.New(t)
+	priv, pub := registrytest.NewKey(t)
+	c := New([]Key{parseKey(t, pub)})
+	v6 := reg.PushImageForVariant(t, "example/app:v6", "linux", "arm", "v6")
+	v7 := reg.PushImageForVariant(t, "example/app:v7", "linux", "arm", "v7")
+	arm := func(variant string, digest v1.Hash) v1.Descriptor {
+		return v1.Descriptor{MediaType: types.DockerManifestSchema2, Digest: digest, Size: 1, Platform: &v1.Platform{OS: "linux", Architecture: "arm", Variant: variant}}
+	}
+
+	digest := reg.PushRawIndex(t, "example/app:1.0.0", arm("v6", v6), arm("v7", v7))
+	reg.Sign(t, "example/app", digest, priv)
+	got, err := c.Image(ctx, reg.Host+"/example/app:1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []catalog.Platform{{OS: "linux", Arch: "arm", Variant: "v6", Digest: v6.String()}, {OS: "linux", Arch: "arm", Variant: "v7", Digest: v7.String()}}
+	if !slices.Equal(got.Platforms, want) {
+		t.Errorf("got %v, want %v", got.Platforms, want)
+	}
+
+	digest = reg.PushRawIndex(t, "example/app:other-variant", arm("v7", v6))
+	reg.Sign(t, "example/app", digest, priv)
+	if _, err := c.Image(ctx, reg.Host+"/example/app:other-variant"); err == nil || !strings.Contains(err.Error(), "is for linux/arm/v6") {
+		t.Errorf("got %v", err)
+	}
+
+	digest = reg.PushRawIndex(t, "example/app:duplicate-variant", arm("v7", v7), arm("v7", v7))
+	reg.Sign(t, "example/app", digest, priv)
+	if _, err := c.Image(ctx, reg.Host+"/example/app:duplicate-variant"); err == nil || !strings.Contains(err.Error(), "more than one linux/arm/v7") {
+		t.Errorf("got %v", err)
 	}
 }
 

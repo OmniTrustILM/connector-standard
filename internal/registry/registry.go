@@ -161,7 +161,7 @@ func (c *Client) platforms(ctx context.Context, repo name.Repository, desc *remo
 		if !runnable(cfg.OS, cfg.Architecture) {
 			return nil, fmt.Errorf("the image is for %q/%q, not a runnable platform", cfg.OS, cfg.Architecture)
 		}
-		return []catalog.Platform{{OS: cfg.OS, Arch: cfg.Architecture, Digest: desc.Digest.String()}}, nil
+		return []catalog.Platform{{OS: cfg.OS, Arch: cfg.Architecture, Variant: cfg.Variant, Digest: desc.Digest.String()}}, nil
 	}
 	idx, err := v1.ParseIndexManifest(bytes.NewReader(desc.Manifest))
 	if err != nil {
@@ -172,12 +172,12 @@ func (c *Client) platforms(ctx context.Context, repo name.Repository, desc *remo
 		if m.Platform == nil || !runnable(m.Platform.OS, m.Platform.Architecture) {
 			continue
 		}
-		p := catalog.Platform{OS: m.Platform.OS, Arch: m.Platform.Architecture, Digest: m.Digest.String()}
-		if slices.ContainsFunc(out, func(q catalog.Platform) bool { return q.OS == p.OS && q.Arch == p.Arch }) {
-			return nil, fmt.Errorf("the index has more than one %s/%s manifest", p.OS, p.Arch)
+		p := catalog.Platform{OS: m.Platform.OS, Arch: m.Platform.Architecture, Variant: m.Platform.Variant, Digest: m.Digest.String()}
+		if slices.ContainsFunc(out, func(q catalog.Platform) bool { return q.Name() == p.Name() }) {
+			return nil, fmt.Errorf("the index has more than one %s manifest", p.Name())
 		}
 		if err := c.checkPlatform(ctx, repo, p); err != nil {
-			return nil, fmt.Errorf("%s/%s manifest %s: %w", p.OS, p.Arch, p.Digest, err)
+			return nil, fmt.Errorf("%s manifest %s: %w", p.Name(), p.Digest, err)
 		}
 		out = append(out, p)
 	}
@@ -202,8 +202,8 @@ func (c *Client) checkPlatform(ctx context.Context, repo name.Repository, p cata
 	if err != nil {
 		return err
 	}
-	if cfg.OS != p.OS || cfg.Architecture != p.Arch {
-		return fmt.Errorf("the image is for %s/%s", cfg.OS, cfg.Architecture)
+	if cfg.OS != p.OS || cfg.Architecture != p.Arch || p.Variant != "" && cfg.Variant != p.Variant {
+		return fmt.Errorf("the image is for %s", catalog.Platform{OS: cfg.OS, Arch: cfg.Architecture, Variant: cfg.Variant}.Name())
 	}
 	return nil
 }

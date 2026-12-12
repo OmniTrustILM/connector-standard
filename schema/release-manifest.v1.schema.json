@@ -130,6 +130,7 @@
             "properties": {
               "os": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
               "arch": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
+              "variant": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
               "digest": { "$ref": "catalog-common.v1.schema.json#/$defs/digest" }
             }
           }

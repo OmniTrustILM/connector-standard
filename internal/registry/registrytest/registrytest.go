@@ -110,11 +110,18 @@ func (r *Registry) PushImage(t *testing.T, ref string) v1.Hash {
 // and arch, and returns its digest.
 func (r *Registry) PushImageFor(t *testing.T, ref, os, arch string) v1.Hash {
 	t.Helper()
+	return r.PushImageForVariant(t, ref, os, arch, "")
+}
+
+// PushImageForVariant pushes a single-platform image whose configuration
+// names os, arch and variant, and returns its digest.
+func (r *Registry) PushImageForVariant(t *testing.T, ref, os, arch, variant string) v1.Hash {
+	t.Helper()
 	img, err := random.Image(64, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err = mutate.ConfigFile(img, &v1.ConfigFile{OS: os, Architecture: arch})
+	img, err = mutate.ConfigFile(img, &v1.ConfigFile{OS: os, Architecture: arch, Variant: variant})
 	if err != nil {
 		t.Fatal(err)
 	}

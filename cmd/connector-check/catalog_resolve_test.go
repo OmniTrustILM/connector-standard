@@ -11,6 +11,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/types"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/OmniTrustILM/connector-standard/internal/catalog"
@@ -192,6 +193,36 @@ func TestCatalogResolveRefusesOtherPlatforms(t *testing.T) {
 		if code != exitFindings || !strings.Contains(errOut, rel+": "+at+" the registry reports linux/") {
 			t.Errorf("exit %d, no problem at %s: %s", code, at, errOut)
 		}
+	}
+}
+
+func TestCatalogResolveComparesArmVariants(t *testing.T) {
+	f := newResolveFixture(t)
+	repo := "example/arm-connector"
+	var platforms []catalog.Platform
+	var children []v1.Descriptor
+	for _, variant := range []string{"v6", "v7"} {
+		digest := f.reg.PushImageForVariant(t, repo+":"+variant, "linux", "arm", variant)
+		platforms = append(platforms, catalog.Platform{OS: "linux", Arch: "arm", Variant: variant, Digest: digest.String()})
+		children = append(children, v1.Descriptor{MediaType: types.DockerManifestSchema2, Digest: digest, Size: 1, Platform: &v1.Platform{OS: "linux", Architecture: "arm", Variant: variant}})
+	}
+	index := f.reg.PushRawIndex(t, repo+":1.2.0", children...)
+	f.reg.Sign(t, repo, index, f.key)
+	image := catalog.Image{Ref: f.reg.Host + "/" + repo, Tag: "1.2.0", Digest: index.String(), Platforms: platforms}
+
+	f.writeRelease(t, f.key, func(a *catalog.Artifacts) { a.Image = &image })
+	if code, out, errOut := runCmd(t, "catalog", "resolve", f.dir); code != exitOK {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+
+	rel := f.writeRelease(t, f.key, func(a *catalog.Artifacts) {
+		a.Image = &catalog.Image{Ref: image.Ref, Tag: image.Tag, Digest: image.Digest, Platforms: []catalog.Platform{platforms[1], platforms[0]}}
+		a.Image.Platforms[0].Variant = "v6"
+	})
+	code, _, errOut := runCmd(t, "catalog", "resolve", f.dir)
+	want := rel + ": /artifacts/image/platforms: the registry reports linux/arm/v6@" + platforms[0].Digest + ", linux/arm/v7@" + platforms[1].Digest
+	if code != exitFindings || !strings.Contains(errOut, want) {
+		t.Errorf("exit %d, want %q: %s", code, want, errOut)
 	}
 }
 

@@ -222,7 +222,8 @@ func (b *indexBuilder) checkBundle(rel string) {
 		b.p.add(rel, "not a regular file")
 		return
 	}
-	if _, err := b.root.Lstat(strings.TrimSuffix(rel, BundleSuffix)); err != nil {
+	file := strings.TrimSuffix(rel, BundleSuffix)
+	if info, err := b.root.Lstat(file); err != nil || !info.Mode().IsRegular() || strings.HasSuffix(file, BundleSuffix) {
 		b.p.add(rel, "a signature bundle without its file")
 	}
 }

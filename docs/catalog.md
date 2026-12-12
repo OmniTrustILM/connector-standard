@@ -247,7 +247,7 @@ The previous index is `--base`, or the `index.json` in `<dir>` without it. The s
 
 - a record that does not validate, named with its path and the JSON pointer of the problem;
 - a file under `products/` in the wrong place, or whose `publisher`, `id`, `version` or `number` does not match its path;
-- a signature bundle under `products/` or `publishers/` whose file is missing;
+- a signature bundle under `products/` or `publishers/` whose file is missing, is not a regular file, or is itself a signature bundle;
 - a manifest whose publisher has no record, or whose `source.repository` is not in that record;
 - in the public catalog, a manifest from a non-public repository that `consent.yaml` does not list;
 - a manifest whose image or companion image `platforms` lack `linux/<arch>` for an architecture in the descriptor's `spec.compatibility.architectures`;
@@ -258,7 +258,7 @@ The previous index is `--base`, or the `index.json` in `<dir>` without it. The s
 
 `catalog resolve` checks every release manifest under `products/` against the registry, or with `--base` only the releases that index does not list, using the keys of the publisher's record:
 
-- the image and every companion image resolve at their index digest, their platforms are the manifest's `platforms` (os, arch and digest) as the registry reports them, and their cosign signature (an OCI referrer) verifies with the publisher's key whose id the manifest records in `signatures`;
+- the image and every companion image resolve at their index digest, their platforms are the manifest's `platforms` (os, arch, variant and digest) as the registry reports them, and their cosign signature (an OCI referrer) verifies with the publisher's key whose id the manifest records in `signatures`;
 - the chart resolves at `artifacts.chart.ref` and `digest`, is a Helm chart, and its signature verifies the same way.
 
 It reads registry credentials from the Docker configuration. Exit codes: 0 passes, 1 a release is refused (every problem listed as `path: reason`), 2 usage error or unreadable catalog or base index. The catalog's CI runs `catalog resolve --base <index.json of the base branch>` on every pull request.
