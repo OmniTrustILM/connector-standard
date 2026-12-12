@@ -388,3 +388,23 @@ func TestEncodeRefusesAManifestTheCatalogCannotHold(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestParseNotesKeepsExamplesInOtherFences(t *testing.T) {
+	example := "```yaml ilm:changes\n- {type: breaking, summary: An example.}\n```\n"
+	for name, notes := range map[string]string{
+		"four backticks": "Write changes like this:\n\n````markdown\n" + example + "````\n",
+		"tildes":         "Write changes like this:\n\n~~~markdown\n" + example + "~~~\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, changes, err := ParseNotes(notes)
+			if err != nil || len(changes) != 0 || got != strings.TrimSpace(notes) {
+				t.Errorf("got %q %v %v", got, changes, err)
+			}
+		})
+	}
+	notes := "````markdown\n" + example + "````\n\n```yaml ilm:changes\n- {type: fixed, summary: A real fix.}\n```\n"
+	got, changes, err := ParseNotes(notes)
+	if err != nil || len(changes) != 1 || changes[0].Summary != "A real fix." || !strings.Contains(got, "An example.") {
+		t.Errorf("got %q %v %v", got, changes, err)
+	}
+}

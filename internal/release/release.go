@@ -255,25 +255,90 @@ func readFile(dir, rel string) ([]byte, error) {
 }
 
 var (
-	changesBlock   = regexp.MustCompile("(?ms)^```yaml ilm:changes[ \t]*\r?\n(.*?)^```[ \t]*(?:\r?\n|\\z)")
-	changesOpening = regexp.MustCompile("(?m)^[ \t]*(?:```|~~~).*ilm:changes")
+	changesOpening = regexp.MustCompile("^```yaml ilm:changes[ \t]*$")
+	changesClosing = regexp.MustCompile("^```[ \t]*$")
+	fenceOpening   = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
 )
+
+const changesError = "an ilm:changes block in the release notes does not open with ```yaml ilm:changes at the start of a line, or has no closing fence"
+
+// changesBlockIndex returns the offsets of the ilm:changes block in notes: the
+// start of its opening line, the start and end of its body, and the end of its
+// closing line. A block shown inside another code fence is not the block. It
+// returns nil when the notes hold none.
+func changesBlockIndex(notes string) ([]int, error) {
+	var found []int
+	var other string // the fence of an open code block other than the changes block
+	for start := 0; start < len(notes); {
+		end := lineEnd(notes, start)
+		line := strings.TrimRight(notes[start:end], "\r\n")
+		switch {
+		case other != "":
+			if closesFence(line, other) {
+				other = ""
+			}
+		case changesOpening.MatchString(line):
+			if found != nil {
+				return nil, errors.New("the release notes hold more than one ilm:changes block")
+			}
+			closing := closingLine(notes, end)
+			if closing < 0 {
+				return nil, errors.New(changesError)
+			}
+			found = []int{start, end, closing, lineEnd(notes, closing)}
+			end = found[3]
+		case strings.Contains(line, "ilm:changes") && fenceOpening.MatchString(line):
+			return nil, errors.New(changesError)
+		default:
+			if m := fenceOpening.FindStringSubmatch(line); m != nil {
+				other = m[1]
+			}
+		}
+		start = end
+	}
+	return found, nil
+}
+
+// closesFence reports whether line closes a code block opened with fence: the
+// same character, at least as many, and nothing else.
+func closesFence(line, fence string) bool {
+	line = strings.TrimLeft(line, " ")
+	return strings.HasPrefix(line, fence) && strings.Trim(line, fence[:1]+" \t") == ""
+}
+
+// closingLine returns the start of the first line from start on that closes
+// the ilm:changes block, -1 when there is none.
+func closingLine(notes string, start int) int {
+	for start < len(notes) {
+		end := lineEnd(notes, start)
+		if changesClosing.MatchString(strings.TrimRight(notes[start:end], "\r\n")) {
+			return start
+		}
+		start = end
+	}
+	return -1
+}
+
+// lineEnd returns the offset after the line that begins at start, its newline
+// included.
+func lineEnd(notes string, start int) int {
+	if i := strings.IndexByte(notes[start:], '\n'); i >= 0 {
+		return start + i + 1
+	}
+	return len(notes)
+}
 
 // ParseNotes returns the release notes without their ilm:changes block, and
 // the changes that block lists.
 func ParseNotes(notes string) (string, []catalog.Change, error) {
-	blocks := changesBlock.FindAllStringSubmatchIndex(notes, -1)
-	if len(changesOpening.FindAllStringIndex(notes, -1)) > len(blocks) {
-		return "", nil, errors.New("an ilm:changes block in the release notes does not open with ```yaml ilm:changes at the start of a line, or has no closing fence")
+	b, err := changesBlockIndex(notes)
+	if err != nil {
+		return "", nil, err
 	}
-	if len(blocks) == 0 {
+	if b == nil {
 		return strings.TrimSpace(notes), nil, nil
 	}
-	if len(blocks) > 1 {
-		return "", nil, errors.New("the release notes hold more than one ilm:changes block")
-	}
-	b := blocks[0]
-	block := notes[b[2]:b[3]]
+	block := notes[b[1]:b[2]]
 	if err := schemacheck.CheckDocuments([]byte(block), "ilm:changes block"); err != nil {
 		return "", nil, err
 	}
@@ -283,7 +348,7 @@ func ParseNotes(notes string) (string, []catalog.Change, error) {
 	if err := dec.Decode(&changes); err != nil {
 		return "", nil, fmt.Errorf("ilm:changes block: %w", err)
 	}
-	rest := strings.TrimSpace(notes[:b[0]]) + "\n\n" + strings.TrimSpace(notes[b[1]:])
+	rest := strings.TrimSpace(notes[:b[0]]) + "\n\n" + strings.TrimSpace(notes[b[3]:])
 	return strings.TrimSpace(rest), changes, nil
 }
 
