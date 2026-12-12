@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -350,12 +351,15 @@ func RepositoryURL(raw string) (string, error) {
 	return u.String(), nil
 }
 
-// command runs git. Reading a repository uses no system or user configuration,
-// disables the repository settings that run programs, and ignores replacement
-// refs.
+// command runs git. Reading a repository ignores inherited GIT_ variables, so
+// that a variable such as GIT_DIR cannot redirect it, uses no system or user
+// configuration, disables the repository settings that run programs, and
+// ignores replacement refs.
 func command(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	inherited := os.Environ()
 	env := []string{"GIT_TERMINAL_PROMPT=0"}
 	if dir != "" {
+		inherited = slices.DeleteFunc(inherited, func(v string) bool { return strings.HasPrefix(v, "GIT_") })
 		args = append([]string{"--no-replace-objects", "-C", dir, "-c", "safe.directory=*", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false"}, args...)
 		env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
 	}
@@ -364,7 +368,7 @@ func command(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	if err != nil {
 		cmd.Err = fmt.Errorf("find git: %w", err)
 	}
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(inherited, env...)
 	return cmd
 }
 

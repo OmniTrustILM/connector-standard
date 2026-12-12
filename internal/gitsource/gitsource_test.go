@@ -325,3 +325,24 @@ func TestExtractIgnoresReplacementRefs(t *testing.T) {
 		t.Errorf("run.sh: %q %v", got, err)
 	}
 }
+
+func TestInheritedGitVariablesDoNotRedirectReads(t *testing.T) {
+	ctx := context.Background()
+	other, _ := fixture(t)
+	gittest.Git(t, other, "remote", "add", "origin", "https://git.example.com/example/other")
+	dir, _ := fixture(t)
+	if err := os.WriteFile(filepath.Join(dir, "extra.txt"), []byte("extra\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commit := gittest.Commit(t, dir)
+	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+	t.Setenv("GIT_WORK_TREE", other)
+
+	rev, err := Resolve(ctx, dir, "HEAD")
+	if err != nil || rev.Commit != commit {
+		t.Errorf("resolved %+v %v, want %s", rev, err, commit)
+	}
+	if got, err := Origin(ctx, dir); err == nil {
+		t.Errorf("read the origin %q of the other repository", got)
+	}
+}
