@@ -28,6 +28,7 @@ connector-check release-manifest [--ref <commit|tag>] [--repository <https url>]
                 [--key <pub.pem>]... [--image-tag <tag>] [--chart-version <v>]
                 [--chart-repository oci://<registry>/<path>] [--out <file>] [<dir>]
 connector-check catalog index  [--check] [--base <index.json>] <dir>
+connector-check catalog resolve [--base <index.json>] <dir>
 connector-check catalog verify --key <pem>... <dir|OCI ref>
 ```
 
@@ -36,7 +37,7 @@ connector-check catalog verify --key <pem>... <dir|OCI ref>
 - `rules` lists every rule with the version that introduced it.
 - `init` writes the skeleton of a new connector repository into `<dir>` that passes `check` as written. It never overwrites a file: when one exists it writes nothing and exits 2.
 - `release-manifest` builds the catalog release manifest of one release, after the same check as `check`, and verifies the image and chart signatures. Exit 1 means the repository at the release commit does not pass `check`.
-- `catalog index` writes a catalog's `index.json`, or with `--check` fails when it is out of date; `--base` compares it with the protected base index. `catalog verify` checks a catalog's signatures and files. See [catalog.md](docs/catalog.md).
+- `catalog index` writes a catalog's `index.json`, or with `--check` fails when it is out of date; `--base` compares it with the protected base index. `catalog resolve` checks in the registry that every artifact of a release exists at its digest and is signed by a key of the publisher. `catalog verify` checks a catalog's signatures and files. See [catalog.md](docs/catalog.md).
 
 Flags go before `<dir>`.
 

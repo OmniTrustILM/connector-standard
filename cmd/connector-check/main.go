@@ -42,13 +42,14 @@ const usageText = `usage:
                   [--chart-version <v>] [--chart-repository oci://<registry>/<path>]
                   [--out <file>] [<dir>]
   connector-check catalog index [--check] [--base <base index.json>] <catalog dir>
+  connector-check catalog resolve [--base <base index.json>] <catalog dir>
   connector-check catalog verify --key <pub.pem>... <catalog dir | OCI reference>
 
 Flags go before <dir>. Exit codes: 0 no error finding, 1 at least one error
 finding, 2 usage error or the check could not run. For catalog, 1 means the
 catalog is refused, or with --check that index.json would change.
-release-manifest and catalog verify read registry credentials from the
-Docker configuration.
+release-manifest, catalog resolve and catalog verify read registry credentials
+from the Docker configuration.
 `
 
 var version = "dev"

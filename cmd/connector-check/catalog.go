@@ -18,11 +18,13 @@ func runCatalog(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		switch args[0] {
 		case "index":
 			return runCatalogIndex(args[1:], stdout, stderr)
+		case "resolve":
+			return runCatalogResolve(ctx, args[1:], stdout, stderr)
 		case "verify":
 			return runCatalogVerify(ctx, args[1:], stdout, stderr)
 		}
 	}
-	return fail(stderr, "catalog needs a subcommand: index or verify")
+	return fail(stderr, "catalog needs a subcommand: index, resolve or verify")
 }
 
 func runCatalogIndex(args []string, stdout, stderr io.Writer) int {

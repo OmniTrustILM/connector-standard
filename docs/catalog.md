@@ -15,7 +15,7 @@ Every record is a YAML file with `apiVersion: catalog.otilm.com/v1` and a `kind`
 - `descriptor`: the released `connector.yaml`, as it was at the commit. Its `metadata.id` is the manifest's `id`.
 - `icon`: the icon as base64, at most 64 KB, whose content passes the icon checks of DESC-005 for its media type.
 - `artifacts`: the image with its index digest and one digest per platform, companion images, the chart reference, version and digest, the operator manifest with its content and sha256, and the installers of an external deployment with their sha256. Every image, companion image, chart and operator manifest the descriptor's Kubernetes deployment declares must be here, and the operator manifest's `sha256` must be the sha256 of its `content`.
-- `signatures`: the id of the key that verified each image and the chart, one for every image, companion image and chart in `artifacts`. A key id is `sha256:` and the sha256 of the public key in PKIX DER form, and must be a key of the publisher's record.
+- `signatures`: the id of the key that verified each image and the chart, one for every image, companion image and chart in `artifacts`. A key id is `sha256:` and the sha256 of the public key in PKIX DER form. `catalog index` checks that it names a key of the publisher's record; `catalog resolve` verifies the signatures in the registry and that the key that verifies each one is the recorded key.
 - `docs`: the commit and path of the documentation pages.
 - `releaseNotes` and `changes`: the release notes, and the structured entries taken from them (see [Structured changes](#structured-changes-in-release-notes)).
 - `createdBy`: the `connector-check` version that built it.
@@ -127,7 +127,7 @@ A connector outside the organisation can be listed too. Submission is reviewed b
 
 3. Fork the public catalog, add the manifest as `products/<publisher>/<id>/releases/<version>.yaml`, run `connector-check catalog index .` in the catalog, and open a pull request with the manifest and the regenerated `index.json`. A first submission also proposes the publisher record (see below).
 
-The catalog's CI builds the index again and checks the manifest against the publisher record, and the maintainers review the pull request.
+The catalog's CI builds the index again, checks the manifest against the publisher record, runs `catalog resolve --base` to verify the new release's artifacts and signatures in the registry, and the maintainers review the pull request.
 
 ### Publishers and support levels
 
@@ -152,7 +152,7 @@ approved: "2026-11-01T00:00:00Z"
 
 - `publisher` is a lower-case DNS label. The catalog assigns it: the first-party publisher is `omnitrust`, and a maintainer picks the name for any other publisher.
 - `repositories` are https URLs on any Git host. A manifest whose `source.repository` is not listed for its publisher is refused.
-- `keys` are the PEM public keys (ECDSA) that sign the publisher's images and charts. A manifest whose signature key id is not one of them is refused. A reader checks a signed external installer against these keys too.
+- `keys` are the PEM public keys (ECDSA) that sign the publisher's images and charts. `catalog index` refuses a manifest whose recorded key id is not one of them, and `catalog resolve` refuses one whose artifacts are not signed by one of them. A reader checks a signed external installer against these keys too.
 - `support` is set by the catalog, not by the descriptor, and the index shows it for every product of the publisher:
   - `official`: built and supported by OmniTrustILM.
   - `partner`: built by a partner under an agreement. `agreement` names it, and is required.
@@ -237,6 +237,7 @@ Read the newest revision of every advisory the index lists, and apply it to ever
 
 ```text
 connector-check catalog index  [--check] [--base <index.json>] <dir>
+connector-check catalog resolve [--base <index.json>] <dir>
 connector-check catalog verify --key <pem>... <dir|OCI ref>
 ```
 
@@ -249,10 +250,18 @@ The previous index is `--base`, or the `index.json` in `<dir>` without it. The s
 - a signature bundle under `products/` or `publishers/` whose file is missing;
 - a manifest whose publisher has no record, or whose `source.repository` is not in that record;
 - in the public catalog, a manifest from a non-public repository that `consent.yaml` does not list;
-- a manifest signed with a key that is not in its publisher's record;
+- a manifest whose recorded signature key id is not a key of its publisher's record. `catalog index` does not read the registry, so this does not show who signed the artifacts; `catalog resolve` does;
 - the same catalog key under two ids;
 - against the previous index: a release that changed or was removed, and an advisory that was removed, has a lower revision, or changed without a new revision;
 - an `index.json` larger than 4 MiB, which `catalog verify` would not read.
+
+`catalog resolve` checks every release manifest under `products/` against the registry, or with `--base` only the releases that index does not list, using the keys of the publisher's record:
+
+- the image and every companion image resolve at their index digest, their platforms are the manifest's `platforms` (os, arch and digest) as the registry reports them, and their cosign signature (an OCI referrer) verifies with a key of the publisher;
+- the chart resolves at `artifacts.chart.ref` and `digest`, is a Helm chart, and its signature verifies the same way;
+- the key that verifies each signature is the key id the manifest records in `signatures`.
+
+It reads registry credentials from the Docker configuration. Exit codes: 0 passes, 1 a release is refused (every problem listed as `path: reason`), 2 usage error or unreadable catalog or base index. The catalog's CI runs `catalog resolve --base <index.json of the base branch>` on every pull request.
 
 `catalog verify` checks a catalog as a reader does, either a directory or the catalog's OCI artifact (each file a layer named by its path), at the current time:
 
@@ -263,4 +272,4 @@ The previous index is `--base`, or the `index.json` in `<dir>` without it. The s
 
 Exit codes: 0 passes, 1 the catalog is refused (every problem listed as `path: reason`), 2 usage error, unreadable key or failed pull.
 
-The public catalog is also published as an OCI artifact, `hub.omnitrustregistry.com/ilm/connector-catalog`, tagged with the index serial and `latest`. A nightly job in each catalog runs `catalog verify` and checks that every listed digest and signature still resolves.
+The public catalog is also published as an OCI artifact, `hub.omnitrustregistry.com/ilm/connector-catalog`, tagged with the index serial and `latest`. A nightly job in each catalog runs `catalog resolve` and `catalog verify`, so every listed digest and signature is checked to still resolve.

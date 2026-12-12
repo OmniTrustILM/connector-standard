@@ -123,7 +123,7 @@ func (c *Client) get(ctx context.Context, ref name.Reference, accepted ...types.
 	return desc, nil
 }
 
-// Image resolves ref, an image with a tag, and verifies its signature over the
+// Image resolves ref, an image with a tag or digest, and verifies its signature over the
 // digest ref resolves to.
 func (c *Client) Image(ctx context.Context, ref string) (*Image, error) {
 	r, err := name.ParseReference(ref)
@@ -209,7 +209,7 @@ func (c *Client) config(ctx context.Context, repo name.Repository, raw []byte) (
 	return v1.ParseConfigFile(bytes.NewReader(data))
 }
 
-// Artifact resolves ref, a Helm chart with a tag, and verifies its signature.
+// Artifact resolves ref, a Helm chart with a tag or digest, and verifies its signature.
 func (c *Client) Artifact(ctx context.Context, ref string) (*Artifact, error) {
 	r, err := name.ParseReference(ref)
 	if err != nil {
