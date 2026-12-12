@@ -41,11 +41,7 @@ func ParseRange(expr string) error {
 func candidates(expr string) []*semver.Version {
 	out := []*semver.Version{semver.New(0, 0, 0, "", "")}
 	for _, m := range mentioned.FindAllString(expr, -1) {
-		core, pre, _ := strings.Cut(m, "-")
-		if pre != "" {
-			pre = "-" + pre
-		}
-		v, err := semver.NewVersion(wildcard.ReplaceAllString(core, "0") + pre)
+		v, err := mentionedVersion(m)
 		if err != nil {
 			continue
 		}
@@ -65,4 +61,15 @@ func candidates(expr string) []*semver.Version {
 		}
 	}
 	return out
+}
+
+// mentionedVersion parses a version as a range mentions it, reading wildcard
+// parts of its core as zero and keeping its pre-release.
+func mentionedVersion(m string) (*semver.Version, error) {
+	core, pre, found := strings.Cut(m, "-")
+	core = wildcard.ReplaceAllString(core, "0")
+	if found {
+		core += "-" + pre
+	}
+	return semver.NewVersion(core)
 }
