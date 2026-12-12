@@ -20,7 +20,7 @@ Every record is a YAML file with `apiVersion: catalog.otilm.com/v1` and a `kind`
 - `releaseNotes` and `changes`: the release notes, and the structured entries taken from them (see [Structured changes](#structured-changes-in-release-notes)).
 - `createdBy`: the `connector-check` version that built it.
 
-**Advisory** (`kind: Advisory`, `schema/advisory.v1.schema.json`). What may change after a release. An advisory has a `number` per product and a `revision`; a correction is a new revision of the same number. It names the releases it `affects` as a version range that at least one version satisfies, the `action`, a `reason`, what a `reader` must do, and when it was `published`. See [Lifecycle and advisories](#lifecycle-and-advisories).
+**Advisory** (`kind: Advisory`, `schema/advisory.v1.schema.json`). What may change after a release. An advisory has a `number` per product and a `revision`; a correction is a new revision of the same number. It names the releases it `affects` as a version range that at least one version satisfies, pre-releases included, the `action`, a `reason`, what a `reader` must do, and when it was `published`. See [Lifecycle and advisories](#lifecycle-and-advisories).
 
 **Index** (`index.json`, `kind: CatalogIndex`, `schema/index.v1.schema.json`). Generated, never written by hand. It lists the catalog keys, the publisher records and every product with its releases and advisories, and gives the sha256 of each file it lists. A product's `name`, `lifecycle` and `replacedBy` come from its newest release unless a lifecycle advisory changes them (see [Lifecycle and advisories](#lifecycle-and-advisories)), and `support` comes from the publisher record. The index holds no generation time, so the same files always give the same bytes.
 
@@ -210,7 +210,7 @@ An advisory's `action` is one of:
 - `yank`: the affected releases are withdrawn. Its `reader` must hold both `notOffered` and `warn`.
 - `compatibility`: a corrected `compatibility` block, in the descriptor's form and with the same version range rules, for the affected releases.
 - `testedWith`: further tested versions of a `target`.
-- `lifecycle`: a new lifecycle state, with `replacedBy` when it names a successor. The highest-numbered lifecycle advisory whose `affects` range contains the newest release sets the product's state and `replacedBy` in the index, clearing `replacedBy` when it names no successor; one that affects only older releases applies to those releases alone.
+- `lifecycle`: a new lifecycle state, with `replacedBy` when it names a successor. An `affects` range contains a pre-release whose version is in it, such as `2.0.0-rc.1` for `>=1.0.0`. The highest-numbered lifecycle advisory whose `affects` range contains the newest release sets the product's state and `replacedBy` in the index, clearing `replacedBy` when it names no successor; one that affects only older releases applies to those releases alone.
 
 `reader` says what a reader must do with the affected releases; an empty list means the advisory is information only:
 

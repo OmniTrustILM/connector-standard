@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/Masterminds/semver/v3"
@@ -90,4 +91,23 @@ func satisfies(expr, version string) (bool, error) {
 		return false, err
 	}
 	return constraint.Check(&release), nil
+}
+
+func TestParseRangeRefusesTooManyVersions(t *testing.T) {
+	expr := strings.Repeat(">2.0.0 <1.0.0 || ", 1000) + ">=1.0.0"
+	if err := ParseRange(expr); err == nil || !strings.Contains(err.Error(), "versions") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestParseAffectedRangeIncludesPreReleases(t *testing.T) {
+	if err := ParseRange(">1.0.0 <1.0.1"); err == nil {
+		t.Error("ParseRange accepted a range only pre-releases satisfy")
+	}
+	if err := ParseAffectedRange(">1.0.0 <1.0.1"); err != nil {
+		t.Error(err)
+	}
+	if err := ParseAffectedRange(">=2.0.0 <1.0.0"); err == nil {
+		t.Error("accepted an empty range")
+	}
 }

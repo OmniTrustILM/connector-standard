@@ -264,7 +264,7 @@ func declaredSpec(d map[string]any) spec {
 func checkAdvisory(a *Advisory) []Violation {
 	var out []Violation
 	if a.Affects != "" {
-		if err := compat.ParseRange(a.Affects); err != nil {
+		if err := compat.ParseAffectedRange(a.Affects); err != nil {
 			out = append(out, Violation{Path: "/affects", Message: err.Error()})
 		}
 	}

@@ -15,16 +15,34 @@ var (
 	wildcard  = regexp.MustCompile(`[xX*]`)
 )
 
+// maxVersions bounds the versions a range may mention, which keeps checking it
+// cheap.
+const maxVersions = 32
+
 // ParseRange reports whether expr is a valid semantic version range that at
-// least one version satisfies.
+// least one version satisfies, a pre-release only when expr names one.
 func ParseRange(expr string) error {
+	return parseRange(expr, false)
+}
+
+// ParseAffectedRange is ParseRange for a range that pre-releases always
+// satisfy when their version is in it, as an advisory's affects.
+func ParseAffectedRange(expr string) error {
+	return parseRange(expr, true)
+}
+
+func parseRange(expr string, includePrerelease bool) error {
 	if strings.TrimSpace(expr) == "" {
 		return errors.New("version range is empty")
+	}
+	if n := len(mentioned.FindAllStringIndex(expr, maxVersions+1)); n > maxVersions {
+		return fmt.Errorf("version range %q names more than %d versions", expr, maxVersions)
 	}
 	c, err := semver.NewConstraint(expr)
 	if err != nil {
 		return fmt.Errorf("version range %q: %w", expr, err)
 	}
+	c.IncludePrerelease = includePrerelease
 	for _, v := range candidates(expr) {
 		if c.Check(v) {
 			return nil
