@@ -35,7 +35,7 @@ func parseRange(expr string, includePrerelease bool) error {
 	if strings.TrimSpace(expr) == "" {
 		return errors.New("version range is empty")
 	}
-	if n := len(mentioned.FindAllStringIndex(expr, maxVersions+1)); n > maxVersions {
+	if len(mentioned.FindAllStringIndex(expr, maxVersions+1)) > maxVersions {
 		return fmt.Errorf("version range %q names more than %d versions", expr, maxVersions)
 	}
 	c, err := semver.NewConstraint(expr)
