@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -128,9 +129,15 @@ func checkDeclaredArtifacts(out []Violation, m *ReleaseManifest) []Violation {
 	}
 	if k.Chart.Name != "" || k.Chart.Path != "" {
 		missing(m.Artifacts.Chart != nil, "artifacts", "chart")
+		if c := m.Artifacts.Chart; c != nil && k.Chart.Name != "" && path.Base(c.Ref) != k.Chart.Name {
+			out = append(out, Violation{Path: "/artifacts/chart/ref", Message: fmt.Sprintf("%s is not the declared chart %s", c.Ref, k.Chart.Name)})
+		}
 	}
 	if k.Operator.Manifest != "" {
 		missing(m.Artifacts.OperatorManifest != nil, "artifacts", "operatorManifest")
+		if o := m.Artifacts.OperatorManifest; o != nil && o.Path != k.Operator.Manifest {
+			out = append(out, Violation{Path: "/artifacts/operatorManifest/path", Message: fmt.Sprintf("%s is not the declared operator manifest %s", o.Path, k.Operator.Manifest)})
+		}
 	}
 	for _, c := range k.CompanionImages {
 		i := slices.IndexFunc(m.Artifacts.CompanionImages, func(i CompanionImage) bool { return i.Name == c })
