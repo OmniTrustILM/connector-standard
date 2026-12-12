@@ -325,13 +325,13 @@ func TestBuildIndexRefuses(t *testing.T) {
 	}
 }
 
-func replaceInFile(t *testing.T, dir, rel, old, new string) {
+func replaceInFile(t *testing.T, dir, rel, from, to string) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(dir, rel))
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalogtest.WriteFile(t, dir, rel, strings.Replace(string(raw), old, new, 1))
+	catalogtest.WriteFile(t, dir, rel, strings.Replace(string(raw), from, to, 1))
 }
 
 func TestBuildIndexMissingDir(t *testing.T) {
