@@ -32,7 +32,8 @@ func ParseRange(expr string) error {
 
 // candidates returns versions that include the lowest version satisfying any
 // range built from the versions expr mentions: 0.0.0, and each mentioned
-// version with its next patch, minor and major release.
+// version with its next patch, minor and major release and, for a
+// pre-release, the next pre-release.
 func candidates(expr string) []*semver.Version {
 	out := []*semver.Version{semver.New(0, 0, 0, "", "")}
 	for _, m := range mentioned.FindAllString(expr, -1) {
@@ -43,6 +44,11 @@ func candidates(expr string) []*semver.Version {
 		out = append(out, v, semver.New(v.Major(), v.Minor(), v.Patch(), "", ""))
 		for _, next := range []semver.Version{v.IncPatch(), v.IncMinor(), v.IncMajor()} {
 			out = append(out, &next)
+		}
+		if v.Prerelease() != "" {
+			if next, err := v.SetPrerelease(v.Prerelease() + ".0"); err == nil {
+				out = append(out, &next)
+			}
 		}
 	}
 	return out
