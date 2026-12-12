@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"crypto"
 	"crypto/ecdsa"
-	_ "crypto/sha512"
+	_ "crypto/sha512" // registers SHA-384 and SHA-512 for P-384 and P-521 bundle signatures
 	"encoding/json"
 	"errors"
 	"fmt"
