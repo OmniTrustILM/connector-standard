@@ -427,3 +427,19 @@ func TestVerifyBundleRefusesAmbiguousBundles(t *testing.T) {
 		}
 	}
 }
+
+func TestContentTypeMustMatchTheManifestMediaType(t *testing.T) {
+	var path string
+	var body []byte
+	var digest v1.Hash
+	reg := registrytest.New(t, serve(&path, &body, types.OCIImageIndex, &digest))
+	priv, pub := registrytest.NewKey(t)
+	digest = reg.PushImage(t, "example/app:1.0.0")
+	reg.Sign(t, "example/app", digest, priv)
+	body, path = manifestOf(t, reg, "example/app:1.0.0"), "/v2/example/app/manifests/1.0.0"
+
+	_, err := New([]Key{parseKey(t, pub)}).Image(context.Background(), reg.Host+"/example/app:1.0.0")
+	if err == nil || !strings.Contains(err.Error(), "media type") {
+		t.Errorf("got %v", err)
+	}
+}

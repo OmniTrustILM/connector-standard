@@ -359,3 +359,32 @@ func TestEncodeRefusesAnInvalidManifest(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestParseNotesRefusesABlockItCannotRead(t *testing.T) {
+	entry := "- {type: breaking, summary: The renewal endpoint moved.}\n"
+	for name, notes := range map[string]string{
+		"indented fence": "Notes.\n\n  ```yaml ilm:changes\n  " + entry + "  ```\n",
+		"tilde fence":    "Notes.\n\n~~~yaml ilm:changes\n" + entry + "~~~\n",
+		"longer info":    "Notes.\n\n```yaml ilm:changes extra\n" + entry + "```\n",
+		"two spaces":     "Notes.\n\n```yaml  ilm:changes\n" + entry + "```\n",
+		"four backticks": "Notes.\n\n````yaml ilm:changes\n" + entry + "````\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, changes, err := ParseNotes(notes); err == nil {
+				t.Errorf("passed with changes %v", changes)
+			}
+		})
+	}
+}
+
+func TestEncodeRefusesAManifestTheCatalogCannotHold(t *testing.T) {
+	f := newFixture(t)
+	m, err := f.build(t, f.options())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.ReleaseNotes = strings.Repeat("x", catalog.MaxFileSize)
+	if _, err := Encode(m); err == nil || !strings.Contains(err.Error(), "bytes") {
+		t.Errorf("got %v", err)
+	}
+}

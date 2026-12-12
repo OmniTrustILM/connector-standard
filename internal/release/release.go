@@ -256,7 +256,7 @@ func readFile(dir, rel string) ([]byte, error) {
 
 var (
 	changesBlock   = regexp.MustCompile("(?ms)^```yaml ilm:changes[ \t]*\r?\n(.*?)^```[ \t]*(?:\r?\n|\\z)")
-	changesOpening = regexp.MustCompile("(?m)^```yaml ilm:changes[ \t]*\r?$")
+	changesOpening = regexp.MustCompile("(?m)^[ \t]*(?:```|~~~).*ilm:changes")
 )
 
 // ParseNotes returns the release notes without their ilm:changes block, and
@@ -264,7 +264,7 @@ var (
 func ParseNotes(notes string) (string, []catalog.Change, error) {
 	blocks := changesBlock.FindAllStringSubmatchIndex(notes, -1)
 	if len(changesOpening.FindAllStringIndex(notes, -1)) > len(blocks) {
-		return "", nil, errors.New("an ilm:changes block in the release notes has no closing fence")
+		return "", nil, errors.New("an ilm:changes block in the release notes does not open with ```yaml ilm:changes at the start of a line, or has no closing fence")
 	}
 	if len(blocks) == 0 {
 		return strings.TrimSpace(notes), nil, nil
@@ -308,6 +308,9 @@ func Encode(m *catalog.ReleaseManifest) ([]byte, error) {
 			msgs[i] = fmt.Sprintf("%s: %s", v.Path, v.Message)
 		}
 		return nil, fmt.Errorf("the release manifest is not valid:\n  %s", strings.Join(msgs, "\n  "))
+	}
+	if buf.Len() > catalog.MaxFileSize {
+		return nil, fmt.Errorf("the release manifest is %d bytes; a catalog file holds at most %d", buf.Len(), catalog.MaxFileSize)
 	}
 	return buf.Bytes(), nil
 }

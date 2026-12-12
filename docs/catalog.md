@@ -13,7 +13,7 @@ Every record is a YAML file with `apiVersion: catalog.otilm.com/v1` and a `kind`
 - `publisher`, `id` and `version`: the product and the release. The version carries no build metadata (`+...`).
 - `source`: repository URL, commit, tag, commit time and visibility (`public`, `internal` or `private`).
 - `descriptor`: the released `connector.yaml`, as it was at the commit. Its `metadata.id` is the manifest's `id`.
-- `icon`: the icon as base64, at most 64 KB.
+- `icon`: the icon as base64, at most 64 KB, whose content passes the icon checks of DESC-005 for its media type.
 - `artifacts`: the image with its index digest and one digest per platform, companion images, the chart reference, version and digest, the operator manifest with its content and sha256, and the installers of an external deployment with their sha256. Every image, companion image, chart and operator manifest the descriptor's Kubernetes deployment declares must be here, and the operator manifest's `sha256` must be the sha256 of its `content`.
 - `signatures`: the id of the key that verified each image and the chart, one for every image, companion image and chart in `artifacts`. A key id is `sha256:` and the sha256 of the public key in PKIX DER form, and must be a key of the publisher's record.
 - `docs`: the commit and path of the documentation pages.
@@ -73,9 +73,9 @@ It then:
 1. Runs the same check as `connector-check check` without `--url`, with the latest rules and with chart rendering, on the files at the commit. Any error finding refuses the release.
 2. Resolves the image, each companion image and the chart in their registries and records their digests. Every architecture in `spec.compatibility.architectures` needs a `linux/<arch>` manifest in the image and in each companion image.
 3. Verifies the signature of each image and of the chart with the given keys. A signature is a cosign Sigstore bundle attached to the digest as an OCI referrer; no transparency log is used.
-4. Reads the icon and the operator manifest, takes the structured changes out of the release notes, and writes the manifest. The manifest must validate against its schema.
+4. Reads the icon and the operator manifest, takes the structured changes out of the release notes, and writes the manifest. The manifest must validate against its schema and be at most 4 MiB.
 
-It refuses a commit whose tree holds paths that differ only in case or a symlink that leaves the tree, a chart reference that is not a Helm chart, an image index that lacks a runnable manifest for a declared architecture, and it refuses when an artifact or a signature is missing, when a signature does not verify with any given key, when a path in the descriptor leaves the repository, and when the release notes hold an invalid or a second `ilm:changes` block. Registry credentials come from the Docker configuration, never from flags.
+It refuses a commit whose tree holds paths that differ only in case or a symlink that leaves the tree, a chart reference that is not a Helm chart, a manifest served with a Content-Type other than its `mediaType`, an image index that lacks a runnable manifest for a declared architecture, and it refuses when an artifact or a signature is missing, when a signature does not verify with any given key, when a path in the descriptor leaves the repository, and when the release notes hold an invalid or a second `ilm:changes` block, or an `ilm:changes` fence that does not open with ```` ```yaml ilm:changes ```` at the start of a line. Registry credentials come from the Docker configuration, never from flags.
 
 Exit codes: 0 the manifest was written, 1 the repository at the commit does not pass `check` (the findings go to standard error), 2 any other refusal or usage error.
 

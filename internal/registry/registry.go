@@ -103,7 +103,8 @@ func (c *Client) options(ctx context.Context) []remote.Option {
 }
 
 // get fetches the manifest ref names, refusing one whose bytes do not hash to
-// its digest or whose media type is not one of accepted.
+// its digest, whose media type differs from its Content-Type or is not one of
+// accepted.
 func (c *Client) get(ctx context.Context, ref name.Reference, accepted ...types.MediaType) (*remote.Descriptor, error) {
 	desc, err := remote.Get(ref, c.options(ctx)...)
 	if err != nil {
@@ -112,6 +113,9 @@ func (c *Client) get(ctx context.Context, ref name.Reference, accepted ...types.
 	sum := sha256.Sum256(desc.Manifest)
 	if desc.Digest != (v1.Hash{Algorithm: "sha256", Hex: hex.EncodeToString(sum[:])}) {
 		return nil, fmt.Errorf("the manifest does not match its digest %s", desc.Digest)
+	}
+	if err := checkServedMediaType(desc.Manifest, desc.MediaType); err != nil {
+		return nil, fmt.Errorf("manifest %s: %w", desc.Digest, err)
 	}
 	if !slices.Contains(accepted, desc.MediaType) {
 		return nil, fmt.Errorf("manifest %s has media type %q", desc.Digest, desc.MediaType)
@@ -407,4 +411,19 @@ func hashFor(curve elliptic.Curve) crypto.Hash {
 // pae is the DSSE pre-authentication encoding of a payload.
 func pae(payloadType string, payload []byte) []byte {
 	return fmt.Appendf(nil, "DSSEv1 %d %s %d %s", len(payloadType), payloadType, len(payload), payload)
+}
+
+// checkServedMediaType refuses a manifest whose own mediaType differs from the
+// media type it was served as; a manifest that names none is left to its type.
+func checkServedMediaType(manifest []byte, served types.MediaType) error {
+	var body struct {
+		MediaType types.MediaType `json:"mediaType"`
+	}
+	if err := json.Unmarshal(manifest, &body); err != nil {
+		return err
+	}
+	if body.MediaType != "" && body.MediaType != served {
+		return fmt.Errorf("has media type %q, served as %q", body.MediaType, served)
+	}
+	return nil
 }

@@ -7,8 +7,10 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -173,11 +175,13 @@ func TestIconSize(t *testing.T) {
 	valid := string(readTestdata(t, "valid", "release-manifest.yaml"))
 	start := strings.Index(valid, "  data: ") + len("  data: ")
 	end := start + strings.Index(valid[start:], "\n")
+	svgOpen, svgClose := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">`, "</svg>"
+	largest := base64.StdEncoding.EncodeToString([]byte(svgOpen + strings.Repeat(" ", MaxIconSize-len(svgOpen)-len(svgClose)) + svgClose))
 	tests := []struct {
 		name, data string
 		want       int
 	}{
-		{"exactly 64 KiB", strings.Repeat("A", 87380) + "AA==", 0},
+		{"exactly 64 KiB", largest, 0},
 		{"two bytes over", strings.Repeat("A", 87384), 1},
 		{"longer than the schema allows", strings.Repeat("A", 87388), 2},
 	}
@@ -430,6 +434,32 @@ func TestVerifyBlobDigestAlgorithms(t *testing.T) {
 			}
 			if err := verifyBlob(&key.PublicKey, data, bundle(key, tt.hash, tt.algorithm)); (err == nil) != tt.ok {
 				t.Fatalf("err = %v, want ok %v", err, tt.ok)
+			}
+		})
+	}
+}
+
+func TestIconContentMustMatchItsMediaType(t *testing.T) {
+	valid := string(readTestdata(t, "valid", "release-manifest.yaml"))
+	icon := func(mediaType, svg string) []byte {
+		return []byte(strings.Replace(strings.Replace(valid, "mediaType: image/svg+xml", "mediaType: "+mediaType, 1),
+			valid[strings.Index(valid, "  data: "):strings.Index(valid, "\nartifacts:")],
+			"  data: "+base64.StdEncoding.EncodeToString([]byte(svg)), 1))
+	}
+	square := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">%s</svg>`
+	for name, raw := range map[string][]byte{
+		"script in an SVG":    icon("image/svg+xml", fmt.Sprintf(square, "<script>alert(1)</script>")),
+		"SVG labelled PNG":    icon("image/png", fmt.Sprintf(square, "")),
+		"event attribute":     icon("image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" onload="alert(1)"/>`),
+		"not an image at all": icon("image/svg+xml", "plain text"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			violations, err := ValidateReleaseManifest(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(violations) != 1 || violations[0].Path != "/icon/data" {
+				t.Fatalf("violations = %v", violations)
 			}
 		})
 	}

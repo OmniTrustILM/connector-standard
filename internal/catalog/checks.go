@@ -17,6 +17,7 @@ import (
 	"github.com/Masterminds/semver/v3"
 	"github.com/OmniTrustILM/connector-standard/internal/compat"
 	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
+	"github.com/OmniTrustILM/connector-standard/internal/rules"
 	"github.com/OmniTrustILM/connector-standard/internal/schemacheck"
 	"go.yaml.in/yaml/v3"
 )
@@ -90,6 +91,10 @@ func checkReleaseManifest(m *ReleaseManifest) []Violation {
 			out = append(out, Violation{Path: "/icon/data", Message: "not base64: " + err.Error()})
 		case len(decoded) > MaxIconSize:
 			out = append(out, Violation{Path: "/icon/data", Message: fmt.Sprintf("icon is %d bytes, more than %d", len(decoded), MaxIconSize)})
+		default:
+			if err := rules.CheckIconData(m.Icon.MediaType, decoded); err != nil {
+				out = append(out, Violation{Path: "/icon/data", Message: err.Error()})
+			}
 		}
 	}
 	return out
