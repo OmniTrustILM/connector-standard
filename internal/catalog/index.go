@@ -208,11 +208,19 @@ func (b *indexBuilder) listDir(dir string) []string {
 		switch {
 		case e.IsDir():
 			b.p.add(rel, "unexpected directory")
-		case !strings.HasSuffix(e.Name(), BundleSuffix):
+		case strings.HasSuffix(e.Name(), BundleSuffix):
+			b.checkBundle(rel)
+		default:
 			out = append(out, rel)
 		}
 	}
 	return out
+}
+
+func (b *indexBuilder) checkBundle(rel string) {
+	if _, err := b.root.Lstat(strings.TrimSuffix(rel, BundleSuffix)); err != nil {
+		b.p.add(rel, "a signature bundle without its file")
+	}
 }
 
 func (b *indexBuilder) readPublishers() []IndexPublisher {
@@ -262,7 +270,11 @@ func (b *indexBuilder) readProducts() {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || strings.HasSuffix(rel, BundleSuffix) {
+		if d.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(rel, BundleSuffix) {
+			b.checkBundle(rel)
 			return nil
 		}
 		if !d.Type().IsRegular() {

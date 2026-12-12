@@ -246,6 +246,7 @@ The previous index is `--base`, or the `index.json` in `<dir>` without it. The s
 
 - a record that does not validate, named with its path and the JSON pointer of the problem;
 - a file under `products/` in the wrong place, or whose `publisher`, `id`, `version` or `number` does not match its path;
+- a signature bundle under `products/` or `publishers/` whose file is missing;
 - a manifest whose publisher has no record, or whose `source.repository` is not in that record;
 - in the public catalog, a manifest from a non-public repository that `consent.yaml` does not list;
 - a manifest signed with a key that is not in its publisher's record;

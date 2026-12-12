@@ -280,6 +280,12 @@ func TestBuildIndexRefuses(t *testing.T) {
 		"file in keys/ that keys.yaml does not list": {func(t *testing.T, dir string) {
 			catalogtest.WriteFile(t, dir, "keys/catalog-2027.pub", "not a key\n")
 		}, "keys/catalog-2027.pub: not listed in keys/keys.yaml"},
+		"release bundle without its release": {func(t *testing.T, dir string) {
+			catalogtest.WriteFile(t, dir, "products/example/example-authority-connector/releases/9.9.9.yaml.sigstore.json", "{}\n")
+		}, "releases/9.9.9.yaml.sigstore.json: a signature bundle without its file"},
+		"publisher bundle without its publisher": {func(t *testing.T, dir string) {
+			catalogtest.WriteFile(t, dir, "publishers/other.yaml.sigstore.json", "{}\n")
+		}, "publishers/other.yaml.sigstore.json: a signature bundle without its file"},
 		"directory under keys": {func(t *testing.T, dir string) {
 			catalogtest.WriteFile(t, dir, "keys/old/catalog-2026.pub", "not a key\n")
 		}, "keys/old/catalog-2026.pub: not listed in keys/keys.yaml"},
