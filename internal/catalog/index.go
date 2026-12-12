@@ -131,9 +131,9 @@ type indexBuilder struct {
 
 // BuildIndex reads the catalog in dir and returns the index it describes and
 // whether that differs from the index.json in dir. The previous index is base,
-// or the index.json in dir when base is nil: a release it lists may not change
-// or go, an advisory revision may not go down, and the serial is its serial,
-// increased by one when anything else changed.
+// or the index.json in dir when base is nil: the new index must keep what
+// immutable requires of it, and the serial is its serial, increased by one when
+// anything else changed.
 func BuildIndex(dir string, base []byte) ([]byte, bool, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -421,7 +421,11 @@ func (b *indexBuilder) indexProduct(publisher, id string, p *product) IndexProdu
 // affects reports whether version is in the range a affects.
 func affects(a *Advisory, version *semver.Version) bool {
 	c, err := semver.NewConstraint(a.Affects)
-	return err == nil && c.Check(version)
+	if err != nil {
+		return false
+	}
+	c.IncludePrerelease = true
+	return c.Check(version)
 }
 
 // serialize encodes index with the serial of base, or the next serial when the

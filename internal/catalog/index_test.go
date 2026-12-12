@@ -135,6 +135,15 @@ func TestBuildIndexLifecycleAdvisoryWithoutSuccessorClearsReplacedBy(t *testing.
 	}
 }
 
+func TestBuildIndexLifecycleAdvisoryAffectsANewestPreRelease(t *testing.T) {
+	dir := newCatalog(t)
+	catalogtest.WriteRelease(t, dir, catalogtest.Release{ID: "example-authority-connector", Version: "2.0.0-rc.1"})
+	catalogtest.WriteAdvisory(t, dir, catalogtest.Advisory{ID: "example-authority-connector", Number: 1, Affects: ">=1.0.0", Lifecycle: "retired", ReplacedBy: "example-discovery-connector"})
+	if p := writeIndex(t, dir).Products[0]; !p.Tombstone {
+		t.Errorf("an advisory for >=1.0.0 did not retire a product whose newest release is 2.0.0-rc.1: %+v", p)
+	}
+}
+
 func TestBuildIndexLifecycleAdvisoryAffectsNewestRelease(t *testing.T) {
 	dir := newCatalog(t)
 	catalogtest.WriteAdvisory(t, dir, catalogtest.Advisory{ID: "example-authority-connector", Number: 1, Affects: "1.0.0", Lifecycle: "retired", ReplacedBy: "example-discovery-connector"})

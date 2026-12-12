@@ -351,3 +351,14 @@ func TestInheritedGitVariablesDoNotRedirectReads(t *testing.T) {
 		t.Errorf("read the origin %q of the other repository", got)
 	}
 }
+
+func TestExtractDoesNotFetchMissingObjects(t *testing.T) {
+	source, commit := fixture(t)
+	gittest.Git(t, source, "config", "uploadpack.allowFilter", "true")
+	clone := filepath.Join(t.TempDir(), "clone")
+	gittest.Git(t, t.TempDir(), "clone", "--quiet", "--no-checkout", "--filter=blob:none", "file://"+source, clone)
+	err := Extract(context.Background(), clone, commit, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "full clone") {
+		t.Errorf("got %v", err)
+	}
+}

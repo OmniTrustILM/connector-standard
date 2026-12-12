@@ -368,6 +368,9 @@ func TestParseNotesRefusesABlockItCannotRead(t *testing.T) {
 		"longer info":    "Notes.\n\n```yaml ilm:changes extra\n" + entry + "```\n",
 		"two spaces":     "Notes.\n\n```yaml  ilm:changes\n" + entry + "```\n",
 		"four backticks": "Notes.\n\n````yaml ilm:changes\n" + entry + "````\n",
+		"in a quote":     "Notes.\n\n> ```yaml ilm:changes\n> " + entry + "> ```\n",
+		"in a list item": "Notes.\n\n- ```yaml ilm:changes\n  " + entry + "  ```\n",
+		"numbered item":  "Notes.\n\n1. ```yaml ilm:changes\n   " + entry + "   ```\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, changes, err := ParseNotes(notes); err == nil {

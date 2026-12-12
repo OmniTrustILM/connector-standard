@@ -232,9 +232,9 @@ func (v *verifier) keys(index *Index, now time.Time) []signingKey {
 	return out
 }
 
-// listedFile is a file the index lists. For a publisher, a release or an
-// advisory, want is the identity the index gives it, canonical the path that
-// identity belongs at, and identity reads the identity of its content.
+// listedFile is a file the index lists: want is the identity the index gives
+// it, canonical the path that identity belongs at, and identity reads the
+// identity of its content.
 type listedFile struct {
 	Path, SHA256    string
 	want, canonical string
@@ -317,9 +317,6 @@ func checkHead(gotAPIVersion, gotKind, kind string) error {
 // checkIdentity checks that a publisher, a release or an advisory is at its
 // canonical path and holds the record its index entry names.
 func (v *verifier) checkIdentity(f listedFile, data []byte) {
-	if f.identity == nil {
-		return
-	}
 	if f.Path != f.canonical {
 		v.p.add(f.Path, "%s belongs at %s", f.want, f.canonical)
 		return

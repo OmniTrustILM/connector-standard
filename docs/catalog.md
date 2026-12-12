@@ -57,7 +57,7 @@ connector-check release-manifest [--ref <commit|tag>] [--repository <https url>]
 
 It reads the repository with `git`, so the repository can be on any Git host:
 
-- `<dir>` is a local clone. Without it, `--repository` names an https URL, which is cloned into a temporary directory.
+- `<dir>` is a full local clone: missing objects of a partial clone are not fetched. Without it, `--repository` names an https URL, which is cloned into a temporary directory.
 - `--ref` is the commit or tag to release, `HEAD` by default. The files are read at that commit, not from the working tree.
 - `--version` is the release version. It defaults to the tag that `--ref` names, without a leading `v`; a ref that is not a semantic version tag needs `--version`.
 - `--repository` is also the `source.repository` of the manifest. Without it, the URL of the `origin` remote is used, with an SSH form turned into https. A URL with credentials in it is refused.
@@ -99,7 +99,7 @@ Release notes are free markdown. A change a consumer must act on also gets a str
 See the documentation for details.
 ````
 
-`release-manifest` stores the entries in `changes` and removes the block from `releaseNotes`. The block is optional, at most one block is allowed, and an entry with an unknown field is an error. A block shown inside another code block, as in the example above, is part of the notes.
+`release-manifest` stores the entries in `changes` and removes the block from `releaseNotes`. The block is optional, at most one block is allowed, and an entry with an unknown field is an error. A block shown inside another code block, as in the example above, is part of the notes. A block inside a quote or a list item is refused.
 
 ## Releasing into a catalog
 
@@ -183,7 +183,7 @@ Each catalog has its own signing key pair, separate from the keys that sign imag
 - Every listed file has its own signature bundle, `<file>.sigstore.json`, made with `cosign sign-blob --use-signing-config=false --tlog-upload=false --bundle` (cosign v3 uploads to the transparency log unless both flags are given). The index is signed the same way, and carries the sha256 of every file it lists.
 - The private key is held only by the catalog repository and used when a pull request is merged. The public keys are in `keys/`, and the index lists each with `validFrom` and, once set, `validUntil`.
 - A reader gets the catalog public key from a trusted channel and passes it to `catalog verify`.
-- Rotation is by overlap: the new key is added, every file is signed again with it before the old key's `validUntil`, then the old key is retired.
+- Rotation is by overlap: the new public key first goes out to readers, who add it to the keys they pass as `--key`; then it is added to the catalog, every file is signed again with it before the old key's `validUntil`, and the old key is retired. A reader with only the old key cannot verify the files once they are signed again.
 - Revocation is an entry under `revoked` in `keys/keys.yaml` with a date and a reason, followed by signing every file again with a current key. A file signed only by a revoked or expired key fails verification.
 - Validity and revocation come from the index that the key itself authenticates. They retire a key in an orderly way, but cannot stop the holder of a compromised key, who can sign an index without the revocation. A reader stops trusting a compromised key by removing it from its trust anchors, the keys it passes as `--key`.
 - A mirror can serve an older, validly signed index. The reader keeps the last serial it accepted for each catalog and refuses an index with a lower one.

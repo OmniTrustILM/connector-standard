@@ -257,6 +257,9 @@ func readFile(dir, rel string) ([]byte, error) {
 var (
 	changesOpening = regexp.MustCompile("^```yaml ilm:changes[ \t]*$")
 	fenceOpening   = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
+	// changesMention matches a line that opens a fence naming ilm:changes,
+	// after any indent, quote or list markers.
+	changesMention = regexp.MustCompile("^[ \t>*+0-9.)-]*(?:`{3,}[^`]*|~{3,}.*)ilm:changes")
 )
 
 const changesError = "an ilm:changes block in the release notes does not open with ```yaml ilm:changes at the start of a line, or has no closing fence"
@@ -285,7 +288,7 @@ func changesBlockIndex(notes string) ([]int, error) {
 				return nil, err
 			}
 			end = found[3]
-		case strings.Contains(line, "ilm:changes") && openingFence(line) != "":
+		case changesMention.MatchString(line):
 			return nil, errors.New(changesError)
 		default:
 			other = openingFence(line)

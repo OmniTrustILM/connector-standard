@@ -131,7 +131,10 @@ func Extract(ctx context.Context, repo, commit, dst string) error {
 	_, err = stream(cmd, cancel, func(r *bufio.Reader) (struct{}, error) {
 		return struct{}{}, writeEntries(r, root, entries)
 	})
-	return err
+	if err != nil {
+		return fmt.Errorf("read the objects of %s, which needs a full clone: %w", commit, err)
+	}
+	return nil
 }
 
 // stream runs cmd and hands its output to read. When read fails, cancel stops cmd.
@@ -351,17 +354,18 @@ func RepositoryURL(raw string) (string, error) {
 	return u.String(), nil
 }
 
-// command runs git. Reading a repository ignores inherited GIT_ variables, so
-// that a variable such as GIT_DIR cannot redirect it, uses no system or user
-// configuration, disables the repository settings that run programs, and
-// ignores replacement refs.
+// command returns a git command for args. Reading a repository ignores
+// inherited GIT_ variables, so that a variable such as GIT_DIR cannot redirect
+// it, uses no system or user configuration, disables the repository settings
+// that run programs, never fetches missing objects, and ignores replacement
+// refs.
 func command(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	inherited := os.Environ()
 	env := []string{"GIT_TERMINAL_PROMPT=0"}
 	if dir != "" {
 		inherited = slices.DeleteFunc(inherited, func(v string) bool { return strings.HasPrefix(v, "GIT_") })
 		args = append([]string{"--no-replace-objects", "-C", dir, "-c", "safe.directory=*", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false"}, args...)
-		env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+		env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_NO_LAZY_FETCH=1")
 	}
 	bin, err := gitPath()
 	cmd := exec.CommandContext(ctx, bin, args...)
