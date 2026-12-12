@@ -102,9 +102,9 @@ func resolveRelease(ctx context.Context, root *os.Root, rel string) []error {
 	if err != nil {
 		return []error{fmt.Errorf("%s: %w", rel, err)}
 	}
-	r := &resolver{ctx: ctx, client: registry.New(keys), rel: rel}
+	r := &resolver{client: registry.New(keys), rel: rel}
 	if img := m.Artifacts.Image; img != nil {
-		r.image("/artifacts/image", "/signatures/image/keyId", *img, keyID(m.Signatures.Image))
+		r.image(ctx, "/artifacts/image", "/signatures/image/keyId", *img, keyID(m.Signatures.Image))
 	}
 	for i, c := range m.Artifacts.CompanionImages {
 		at := fmt.Sprintf("/artifacts/companionImages/%d", i)
@@ -113,10 +113,10 @@ func resolveRelease(ctx context.Context, root *os.Root, rel string) []error {
 		if j >= 0 {
 			keyAt, recorded = fmt.Sprintf("/signatures/companionImages/%d/keyId", j), m.Signatures.CompanionImages[j].KeyID
 		}
-		r.image(at, keyAt, c.Image, recorded)
+		r.image(ctx, at, keyAt, c.Image, recorded)
 	}
 	if c := m.Artifacts.Chart; c != nil {
-		r.chart(*c, keyID(m.Signatures.Chart))
+		r.chart(ctx, *c, keyID(m.Signatures.Chart))
 	}
 	return r.problems
 }
@@ -151,7 +151,6 @@ func publisherKeys(root *os.Root, publisher string) ([]registry.Key, error) {
 }
 
 type resolver struct {
-	ctx      context.Context
 	client   *registry.Client
 	rel      string
 	problems []error
@@ -161,8 +160,8 @@ func (r *resolver) add(at, format string, a ...any) {
 	r.problems = append(r.problems, fmt.Errorf("%s: %s: %s", r.rel, at, fmt.Sprintf(format, a...)))
 }
 
-func (r *resolver) image(at, keyAt string, img catalog.Image, recorded string) {
-	got, err := r.client.Image(r.ctx, img.Ref+"@"+img.Digest)
+func (r *resolver) image(ctx context.Context, at, keyAt string, img catalog.Image, recorded string) {
+	got, err := r.client.Image(ctx, img.Ref+"@"+img.Digest)
 	if err != nil {
 		r.add(at, "%v", err)
 		return
@@ -173,13 +172,13 @@ func (r *resolver) image(at, keyAt string, img catalog.Image, recorded string) {
 	r.signer(keyAt, got.KeyID, recorded)
 }
 
-func (r *resolver) chart(c catalog.Chart, recorded string) {
+func (r *resolver) chart(ctx context.Context, c catalog.Chart, recorded string) {
 	repo, ok := strings.CutPrefix(c.Ref, "oci://")
 	if !ok {
 		r.add("/artifacts/chart/ref", "%q does not start with oci://", c.Ref)
 		return
 	}
-	got, err := r.client.Artifact(r.ctx, repo+"@"+c.Digest)
+	got, err := r.client.Artifact(ctx, repo+"@"+c.Digest)
 	if err != nil {
 		r.add("/artifacts/chart", "%v", err)
 		return
