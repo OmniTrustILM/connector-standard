@@ -15,6 +15,7 @@ import (
 
 	"github.com/OmniTrustILM/connector-standard/internal/catalog"
 	"github.com/OmniTrustILM/connector-standard/internal/catalog/catalogtest"
+	"github.com/OmniTrustILM/connector-standard/internal/registry"
 	"github.com/OmniTrustILM/connector-standard/internal/registry/registrytest"
 )
 
@@ -165,7 +166,7 @@ func TestCatalogResolveRefusesAnotherRecordedKey(t *testing.T) {
 	})
 	rel := f.writeRelease(t, second, nil)
 	code, _, errOut := runCmd(t, "catalog", "resolve", f.dir)
-	if code != exitFindings || !strings.Contains(errOut, rel+": /signatures/image/keyId: the artifact is signed by sha256:") {
+	if code != exitFindings || !strings.Contains(errOut, rel+": /artifacts/image:") || !strings.Contains(errOut, "verifies with the given keys") {
 		t.Errorf("exit %d: %s", code, errOut)
 	}
 }
@@ -238,5 +239,55 @@ func TestCatalogResolveUsage(t *testing.T) {
 	catalogtest.WriteFile(t, dir, "products/example/example-authority-connector/releases/1.0.0.yaml", "{")
 	if code, _, errOut := runCmd(t, "catalog", "resolve", dir); code != exitFindings || !strings.Contains(errOut, "releases/1.0.0.yaml:") {
 		t.Errorf("unparsable release: exit %d, %s", code, errOut)
+	}
+}
+
+func TestCatalogResolveUsesTheRecordedKey(t *testing.T) {
+	f := newResolveFixture(t)
+	second, secondPub := registrytest.NewKey(t)
+	editYAML(t, filepath.Join(f.dir, "publishers", "example.yaml"), func(m map[string]any) {
+		m["keys"] = append(m["keys"].([]any), string(secondPub))
+	})
+	secondKey, err := registry.ParseKey(secondPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel := f.writeRelease(t, f.key, func(a *catalog.Artifacts) {
+		for _, img := range []catalog.Image{*a.Image, a.CompanionImages[0].Image} {
+			f.reg.Sign(t, strings.TrimPrefix(img.Ref, f.reg.Host+"/"), mustHash(t, img.Digest), second)
+		}
+		f.reg.Sign(t, strings.TrimPrefix(a.Chart.Ref, "oci://"+f.reg.Host+"/"), mustHash(t, a.Chart.Digest), second)
+	})
+	editYAML(t, filepath.Join(f.dir, rel), func(m map[string]any) {
+		s := m["signatures"].(map[string]any)
+		s["image"] = map[string]any{"keyId": secondKey.ID}
+		s["chart"] = map[string]any{"keyId": secondKey.ID}
+		s["companionImages"] = []any{map[string]any{"name": "helper", "keyId": secondKey.ID}}
+	})
+	for range 5 {
+		if code, out, errOut := runCmd(t, "catalog", "resolve", f.dir); code != exitOK {
+			t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+		}
+	}
+}
+
+func mustHash(t *testing.T, s string) v1.Hash {
+	t.Helper()
+	h, err := v1.NewHash(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func TestCatalogResolveRefusesARecordedKeyThePublisherLacks(t *testing.T) {
+	f := newResolveFixture(t)
+	rel := f.writeRelease(t, f.key, nil)
+	editYAML(t, filepath.Join(f.dir, rel), func(m map[string]any) {
+		m["signatures"].(map[string]any)["chart"] = map[string]any{"keyId": "sha256:" + strings.Repeat("0", 64)}
+	})
+	code, _, errOut := runCmd(t, "catalog", "resolve", f.dir)
+	if code != exitFindings || !strings.Contains(errOut, rel+": /signatures/chart/keyId:") || !strings.Contains(errOut, "not a key of the publisher") {
+		t.Errorf("exit %d: %s", code, errOut)
 	}
 }

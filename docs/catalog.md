@@ -15,7 +15,7 @@ Every record is a YAML file with `apiVersion: catalog.otilm.com/v1` and a `kind`
 - `descriptor`: the released `connector.yaml`, as it was at the commit. Its `metadata.id` is the manifest's `id`.
 - `icon`: the icon as base64, at most 64 KB, whose content passes the icon checks of DESC-005 for its media type.
 - `artifacts`: the image with its index digest and one digest per platform, companion images, the chart reference, version and digest, the operator manifest with its content and sha256, and the installers of an external deployment with their sha256. Every image, companion image, chart and operator manifest the descriptor's Kubernetes deployment declares must be here: an image or companion image from the declared repository (the tag may differ), a chart named as declared (the registry may differ), the operator manifest at the declared path, and its `sha256` must be the sha256 of its `content`.
-- `signatures`: the id of the key that verified each image and the chart, one for every image, companion image and chart in `artifacts`. A key id is `sha256:` and the sha256 of the public key in PKIX DER form. `catalog index` checks that it names a key of the publisher's record; `catalog resolve` verifies the signatures in the registry and that the key that verifies each one is the recorded key.
+- `signatures`: the id of the key that verified each image and the chart, one for every image, companion image and chart in `artifacts`. A key id is `sha256:` and the sha256 of the public key in PKIX DER form. `catalog index` checks that it names a key of the publisher's record; `catalog resolve` verifies each signature in the registry with the recorded key.
 - `docs`: the commit and path of the documentation pages.
 - `releaseNotes` and `changes`: the release notes, and the structured entries taken from them (see [Structured changes](#structured-changes-in-release-notes)).
 - `createdBy`: the `connector-check` version that built it.
@@ -257,9 +257,8 @@ The previous index is `--base`, or the `index.json` in `<dir>` without it. The s
 
 `catalog resolve` checks every release manifest under `products/` against the registry, or with `--base` only the releases that index does not list, using the keys of the publisher's record:
 
-- the image and every companion image resolve at their index digest, their platforms are the manifest's `platforms` (os, arch and digest) as the registry reports them, and their cosign signature (an OCI referrer) verifies with a key of the publisher;
-- the chart resolves at `artifacts.chart.ref` and `digest`, is a Helm chart, and its signature verifies the same way;
-- the key that verifies each signature is the key id the manifest records in `signatures`.
+- the image and every companion image resolve at their index digest, their platforms are the manifest's `platforms` (os, arch and digest) as the registry reports them, and their cosign signature (an OCI referrer) verifies with the publisher's key whose id the manifest records in `signatures`;
+- the chart resolves at `artifacts.chart.ref` and `digest`, is a Helm chart, and its signature verifies the same way.
 
 It reads registry credentials from the Docker configuration. Exit codes: 0 passes, 1 a release is refused (every problem listed as `path: reason`), 2 usage error or unreadable catalog or base index. The catalog's CI runs `catalog resolve --base <index.json of the base branch>` on every pull request.
 

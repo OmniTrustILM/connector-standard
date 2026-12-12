@@ -102,7 +102,7 @@ func resolveRelease(ctx context.Context, root *os.Root, rel string) []error {
 	if err != nil {
 		return []error{fmt.Errorf("%s: %w", rel, err)}
 	}
-	r := &resolver{client: registry.New(keys), rel: rel}
+	r := &resolver{keys: keys, rel: rel}
 	if img := m.Artifacts.Image; img != nil {
 		r.image(ctx, "/artifacts/image", "/signatures/image/keyId", *img, keyID(m.Signatures.Image))
 	}
@@ -151,7 +151,7 @@ func publisherKeys(root *os.Root, publisher string) ([]registry.Key, error) {
 }
 
 type resolver struct {
-	client   *registry.Client
+	keys     []registry.Key
 	rel      string
 	problems []error
 }
@@ -160,8 +160,23 @@ func (r *resolver) add(at, format string, a ...any) {
 	r.problems = append(r.problems, fmt.Errorf("%s: %s: %s", r.rel, at, fmt.Sprintf(format, a...)))
 }
 
+// client returns a registry client that verifies with the publisher's key
+// whose id the manifest records, nil when the publisher has no such key.
+func (r *resolver) client(keyAt, recorded string) *registry.Client {
+	i := slices.IndexFunc(r.keys, func(k registry.Key) bool { return k.ID == recorded })
+	if i < 0 {
+		r.add(keyAt, "%q is not a key of the publisher", recorded)
+		return nil
+	}
+	return registry.New(r.keys[i : i+1])
+}
+
 func (r *resolver) image(ctx context.Context, at, keyAt string, img catalog.Image, recorded string) {
-	got, err := r.client.Image(ctx, img.Ref+"@"+img.Digest)
+	client := r.client(keyAt, recorded)
+	if client == nil {
+		return
+	}
+	got, err := client.Image(ctx, img.Ref+"@"+img.Digest)
 	if err != nil {
 		r.add(at, "%v", err)
 		return
@@ -169,7 +184,6 @@ func (r *resolver) image(ctx context.Context, at, keyAt string, img catalog.Imag
 	if !samePlatforms(img.Platforms, got.Platforms) {
 		r.add(at+"/platforms", "the registry reports %s", formatPlatforms(got.Platforms))
 	}
-	r.signer(keyAt, got.KeyID, recorded)
 }
 
 func (r *resolver) chart(ctx context.Context, c catalog.Chart, recorded string) {
@@ -178,17 +192,12 @@ func (r *resolver) chart(ctx context.Context, c catalog.Chart, recorded string) 
 		r.add("/artifacts/chart/ref", "%q does not start with oci://", c.Ref)
 		return
 	}
-	got, err := r.client.Artifact(ctx, repo+"@"+c.Digest)
-	if err != nil {
-		r.add("/artifacts/chart", "%v", err)
+	client := r.client("/signatures/chart/keyId", recorded)
+	if client == nil {
 		return
 	}
-	r.signer("/signatures/chart/keyId", got.KeyID, recorded)
-}
-
-func (r *resolver) signer(at, got, recorded string) {
-	if got != recorded {
-		r.add(at, "the artifact is signed by %s, the manifest records %s", got, recorded)
+	if _, err := client.Artifact(ctx, repo+"@"+c.Digest); err != nil {
+		r.add("/artifacts/chart", "%v", err)
 	}
 }
 
