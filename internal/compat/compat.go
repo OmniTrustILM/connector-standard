@@ -10,7 +10,10 @@ import (
 	"github.com/Masterminds/semver/v3"
 )
 
-var mentioned = regexp.MustCompile(`\d+(?:\.\d+)?(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?`)
+var (
+	mentioned = regexp.MustCompile(`\d+(?:\.(?:\d+|[xX*]))?(?:\.(?:\d+|[xX*]))?(?:-[0-9A-Za-z.-]+)?`)
+	wildcard  = regexp.MustCompile(`[xX*]`)
+)
 
 // ParseRange reports whether expr is a valid semantic version range that at
 // least one version satisfies.
@@ -38,7 +41,11 @@ func ParseRange(expr string) error {
 func candidates(expr string) []*semver.Version {
 	out := []*semver.Version{semver.New(0, 0, 0, "", "")}
 	for _, m := range mentioned.FindAllString(expr, -1) {
-		v, err := semver.NewVersion(m)
+		core, pre, _ := strings.Cut(m, "-")
+		if pre != "" {
+			pre = "-" + pre
+		}
+		v, err := semver.NewVersion(wildcard.ReplaceAllString(core, "0") + pre)
 		if err != nil {
 			continue
 		}
