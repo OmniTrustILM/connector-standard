@@ -15,7 +15,10 @@ import (
 	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
 )
 
-const kubernetesPath = "/spec/deployment/kubernetes"
+const (
+	kubernetesPath       = "/spec/deployment/kubernetes"
+	operatorManifestPath = kubernetesPath + "/operator/manifest"
+)
 
 const (
 	ruleDeploy001 = "DEPLOY-001"
@@ -78,7 +81,7 @@ func checkOperatorManifest(ctx *Context) []Finding {
 	}
 	raw, err := readOperatorManifest(ctx, k)
 	if err != nil {
-		return []Finding{errorAt(ruleDeploy002, kubernetesPath+"/operator/manifest", "%v", err)}
+		return []Finding{errorAt(ruleDeploy002, operatorManifestPath, "%v", err)}
 	}
 	return OperatorManifestFindings(raw, k)
 }
@@ -88,9 +91,9 @@ func checkOperatorManifest(ctx *Context) []Finding {
 func OperatorManifestFindings(raw []byte, k *descriptor.Kubernetes) []Finding {
 	containers, err := deploy.FromConnectorManifest(raw)
 	if err != nil {
-		return []Finding{errorAt(ruleDeploy002, kubernetesPath+"/operator/manifest", "%v", err)}
+		return []Finding{errorAt(ruleDeploy002, operatorManifestPath, "%v", err)}
 	}
-	return compareImageAndPort(ruleDeploy002, kubernetesPath+"/operator/manifest", "the operator manifest", containers[0], k)
+	return compareImageAndPort(ruleDeploy002, operatorManifestPath, "the operator manifest", containers[0], k)
 }
 
 func checkRenderedChart(ctx *Context) []Finding {

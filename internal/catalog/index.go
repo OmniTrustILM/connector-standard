@@ -38,6 +38,9 @@ const (
 // problems collects every reason a catalog is refused, each naming its file.
 type problems []error
 
+// violationFormat reports a schema violation as its path and message.
+const violationFormat = "%s: %s"
+
 func (p *problems) add(file, format string, a ...any) {
 	*p = append(*p, fmt.Errorf("%s: %s", file, fmt.Sprintf(format, a...)))
 }
@@ -91,7 +94,7 @@ func loadRecord[T any](p *problems, root *os.Root, rel string, validate func([]b
 		return nil, ""
 	}
 	for _, v := range violations {
-		p.add(rel, "%s: %s", v.Path, v.Message)
+		p.add(rel, violationFormat, v.Path, v.Message)
 	}
 	if len(violations) > 0 {
 		return nil, ""
@@ -188,7 +191,7 @@ func previousIndex(base []byte) (*Index, error) {
 	}
 	var p problems
 	for _, v := range violations {
-		p.add(name, "%s: %s", v.Path, v.Message)
+		p.add(name, violationFormat, v.Path, v.Message)
 	}
 	if err := p.err(); err != nil {
 		return nil, err
@@ -545,7 +548,7 @@ func serialize(index, previous *Index, base, existing []byte) ([]byte, bool, err
 	}
 	var p problems
 	for _, v := range violations {
-		p.add(IndexFile, "%s: %s", v.Path, v.Message)
+		p.add(IndexFile, violationFormat, v.Path, v.Message)
 	}
 	if err := p.err(); err != nil {
 		return nil, false, err
