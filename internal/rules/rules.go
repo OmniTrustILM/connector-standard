@@ -20,7 +20,7 @@ const (
 // Earliest and Latest are the oldest and the newest rules versions.
 const (
 	Earliest = "1.0.0"
-	Latest   = "1.0.0"
+	Latest   = "1.1.0"
 )
 
 // Finding is one place where a repository breaks a rule; Path is a JSON pointer

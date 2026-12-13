@@ -38,3 +38,5 @@ jobs:
           # so the image's default user can read it.
           chmod -R a+rX "$repo"
           docker run --rm -v "$repo:/repo:ro" connector-check:test check /repo
+      - name: Run git as the image's default user
+        run: docker run --rm --entrypoint git connector-check:test init --quiet /tmp/probe

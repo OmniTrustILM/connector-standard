@@ -1,0 +1,16 @@
+apiVersion: catalog.otilm.com/v1
+kind: Publisher
+publisher: example
+name: Example Connectors
+repositories:
+  - http://git.example.com/example/example-authority-connector
+  - https://git.example.com/example/example-discovery-connector
+keys:
+  - |
+      -----BEGIN PUBLIC KEY-----
+      MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELTEQUgeRmfLFnTyrhEpT9TxoAvJm
+      aThlaU0a09I8SRytDreJl5g/Xwu+/zKZ/mbwHlDp22etQVGlnaS0oRIt1Q==
+      -----END PUBLIC KEY-----
+support: official
+approvedBy: catalog-maintainer
+approved: "2026-11-01T00:00:00Z"

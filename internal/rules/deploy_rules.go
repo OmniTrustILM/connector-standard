@@ -15,7 +15,10 @@ import (
 	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
 )
 
-const kubernetesPath = "/spec/deployment/kubernetes"
+const (
+	kubernetesPath       = "/spec/deployment/kubernetes"
+	operatorManifestPath = kubernetesPath + "/operator/manifest"
+)
 
 const (
 	ruleDeploy001 = "DEPLOY-001"
@@ -76,11 +79,21 @@ func checkOperatorManifest(ctx *Context) []Finding {
 	if k == nil || k.Operator.Manifest == "" {
 		return nil
 	}
-	containers, err := operatorContainers(ctx, k)
+	raw, err := readOperatorManifest(ctx, k)
 	if err != nil {
-		return []Finding{errorAt(ruleDeploy002, kubernetesPath+"/operator/manifest", "%v", err)}
+		return []Finding{errorAt(ruleDeploy002, operatorManifestPath, "%v", err)}
 	}
-	return compareImageAndPort(ruleDeploy002, kubernetesPath+"/operator/manifest", "the operator manifest", containers[0], k)
+	return OperatorManifestFindings(raw, k)
+}
+
+// OperatorManifestFindings applies DEPLOY-002 to the operator manifest raw of
+// the Kubernetes deployment k.
+func OperatorManifestFindings(raw []byte, k *descriptor.Kubernetes) []Finding {
+	containers, err := deploy.FromConnectorManifest(raw)
+	if err != nil {
+		return []Finding{errorAt(ruleDeploy002, operatorManifestPath, "%v", err)}
+	}
+	return compareImageAndPort(ruleDeploy002, operatorManifestPath, "the operator manifest", containers[0], k)
 }
 
 func checkRenderedChart(ctx *Context) []Finding {
@@ -131,6 +144,14 @@ func chartConnectorContainer(containers []deploy.Container, d *descriptor.Descri
 }
 
 func operatorContainers(ctx *Context, k *descriptor.Kubernetes) ([]deploy.Container, error) {
+	raw, err := readOperatorManifest(ctx, k)
+	if err != nil {
+		return nil, err
+	}
+	return deploy.FromConnectorManifest(raw)
+}
+
+func readOperatorManifest(ctx *Context, k *descriptor.Kubernetes) ([]byte, error) {
 	path, err := resolveInside(ctx.Dir, k.Operator.Manifest)
 	if err != nil {
 		return nil, fmt.Errorf("operator manifest: %w", err)
@@ -139,7 +160,7 @@ func operatorContainers(ctx *Context, k *descriptor.Kubernetes) ([]deploy.Contai
 	if err != nil {
 		return nil, fmt.Errorf("operator manifest: %w", err)
 	}
-	return deploy.FromConnectorManifest(raw)
+	return raw, nil
 }
 
 // checkDeployResources compares requests and limits only where both the chart

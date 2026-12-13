@@ -1,0 +1,114 @@
+apiVersion: catalog.otilm.com/v1
+kind: ReleaseManifest
+publisher: example
+id: example-authority-connector
+version: 1.2.0
+source:
+  repository: https://git.example.com/example/example-authority-connector
+  commit: 0123456789abcdef0123456789abcdef01234567
+  tag: v1.2.0
+  date: "2026-11-30T10:15:00Z"
+  visibility: public
+descriptor:
+  apiVersion: catalog.otilm.com/v1
+  kind: Connector
+  metadata:
+    id: example-authority-connector
+    name: Example Authority Connector
+    description: Certificate management and discovery for an example certificate authority.
+    vendor: Example
+    license: Apache-2.0
+    owner: { team: example/connectors }
+    support: official
+    icon: docs/site/img/icon.svg
+    keywords: [example, authority, discovery]
+    lifecycle: active
+    replacedBy: null
+    repository: https://git.example.com/example/example-authority-connector
+  spec:
+    capabilities:
+      v1:
+        functionGroups:
+          - code: authorityProvider
+            kinds: [EXAMPLE_CA]
+          - code: discoveryProvider
+            kinds: [EXAMPLE_CA]
+      v2:
+        interfaces:
+          - { code: authority, version: v3, features: [certificateRegistration] }
+          - { code: quantumOracle, version: v1, features: [] }
+    compatibility:
+      platform: "^2.20.0"
+      operator: "^1.1.0"
+      kubernetes: ">=1.29.0"
+      architectures: [amd64, arm64]
+      targets:
+        - name: Example CA
+          versions: "1.x, 2.x"
+          editions: [Enterprise]
+          testedWith: ["1.2.0", "2.1.0"]
+          notes: "REST API must be enabled."
+    registration:
+      defaultName: Example-Authority-Connector
+      authTypes: [none]
+    requirements:
+      database: true
+      egress: "HTTPS to the certificate authority API"
+    operations:
+      multipleReplicas: true
+      rollout: rolling
+      upgrade: unattended
+      durableSecrets: []
+    sizing:
+      basis: measured
+      replicas: { minimum: 1, highAvailability: 2 }
+      containers:
+        - name: connector
+          requests: { cpu: 100m, memory: 256Mi }
+          limits: { memory: 512Mi }
+      storage: { ephemeral: 128Mi, persistent: null }
+      database: { initial: 1Gi }
+      scalesWith: "Concurrent requests; memory grows with the size of one discovery."
+      profiles: []
+      notes: ""
+    futureBlock:
+      anything: [1, 2]
+    docs:
+      path: docs/site
+      visibility: public
+    deployment:
+      external:
+        description: Installed on a host that can reach the certificate authority.
+        port: 8443
+        artifacts:
+          - name: installer
+            type: msi
+            os: windows
+            arch: amd64
+            url: https://downloads.example.com/example-authority-connector/installer.msi
+            sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+            signed: true
+        docs: deployment.md
+icon:
+  mediaType: image/svg+xml
+  data: PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PGNpcmNsZSBjeD0iOCIgY3k9IjgiIHI9IjciLz48L3N2Zz4=
+artifacts:
+  external:
+    - name: installer
+      url: https://downloads.example.com/example-authority-connector/installer.msi
+      sha256: fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+      signed: true
+signatures: {}
+docs:
+  commit: 0123456789abcdef0123456789abcdef01234567
+  path: docs/site
+releaseNotes: |
+  ## Changes
+  - Adds certificate registration.
+changes:
+  - type: migration
+    summary: The configuration key for the CA URL was renamed.
+    reference: https://git.example.com/example/example-authority-connector/issues/12
+createdBy: connector-check 1.1.0
+futureField:
+  anything: true

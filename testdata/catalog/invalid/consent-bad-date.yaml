@@ -1,0 +1,6 @@
+apiVersion: catalog.otilm.com/v1
+kind: ConsentList
+entries:
+  - repository: https://git.example.com/example/example-internal-connector
+    approvedBy: catalog-maintainer
+    date: "yesterday"

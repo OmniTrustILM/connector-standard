@@ -71,6 +71,19 @@ func checkIcon(ctx *Context) []Finding {
 	return nil
 }
 
+// CheckIconData checks the content of an icon of mediaType, image/png or
+// image/svg+xml, as the icon rule checks an icon file. Data of any other media
+// type is not checked.
+func CheckIconData(mediaType string, data []byte) error {
+	switch mediaType {
+	case "image/png":
+		return checkPNG(data)
+	case "image/svg+xml":
+		return checkSVG(data)
+	}
+	return nil
+}
+
 // checkPNG reads the size from the header and decodes the whole image only
 // once the size is within maxPNGSide.
 func checkPNG(data []byte) error {

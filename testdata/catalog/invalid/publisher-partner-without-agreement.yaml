@@ -1,0 +1,16 @@
+apiVersion: catalog.otilm.com/v1
+kind: Publisher
+publisher: example-partner
+name: Example Partner Ltd.
+repositories:
+  - https://git.example.com/example-partner/example-vault-connector
+keys:
+  - |
+      -----BEGIN PUBLIC KEY-----
+      MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEqiuCz2K1sV4YIUKeoMsg5PToKQ2QESox
+      o+F2iRibbjUIiIi9H+QR+vSGQGVSfUgfh0EsbGlNOXPQWQPtz9T8ntOHXaUs3fWr
+      yhzmInijkY18MOlCTabWuNB0L+J9zSuu
+      -----END PUBLIC KEY-----
+support: partner
+approvedBy: catalog-maintainer
+approved: "2026-10-20T12:00:00Z"

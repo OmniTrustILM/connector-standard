@@ -15,17 +15,19 @@ import (
 const (
 	ruleDesc004          = "DESC-004"
 	ruleDesc006          = "DESC-006"
+	ruleDesc007          = "DESC-007"
 	highAvailabilityPath = "/spec/sizing/replicas/highAvailability"
 )
 
 func descriptorRules() []Rule {
 	return []Rule{
 		{ID: schemaRuleID, Since: "1.0.0", Summary: "the descriptor validates against the connector schema", Check: checkSchema},
-		{ID: "DESC-002", Since: "1.0.0", Summary: "compatibility ranges parse", Check: checkRanges},
+		{ID: "DESC-002", Since: "1.0.0", Summary: "compatibility ranges parse", Check: checkRangeSyntax},
 		{ID: "DESC-003", Since: "1.0.0", Summary: "a deprecated or retired connector names its successor", Check: checkSuccessor},
 		{ID: ruleDesc004, Since: "1.0.0", Summary: "a secret parameter binds to a Secret reference and has no default", Check: checkSecretBinding},
 		{ID: "DESC-005", Since: "1.0.0", Summary: "the icon is a small, safe, square SVG or PNG inside the repository", Check: checkIcon},
 		{ID: ruleDesc006, Since: "1.0.0", Summary: "sizing is consistent and readable by the calculator", Check: checkSizing},
+		{ID: ruleDesc007, Since: "1.1.0", Summary: "some version satisfies each compatibility range, which names at most 32 versions", Check: checkRangeSatisfiable},
 	}
 }
 
@@ -59,7 +61,23 @@ func checkSchema(ctx *Context) []Finding {
 	return findings
 }
 
-func checkRanges(ctx *Context) []Finding {
+func checkRangeSyntax(ctx *Context) []Finding {
+	return rangeFindings(ctx, "DESC-002", compat.ParseRange)
+}
+
+// checkRangeSatisfiable leaves a range that does not parse to DESC-002.
+func checkRangeSatisfiable(ctx *Context) []Finding {
+	return rangeFindings(ctx, ruleDesc007, func(expr string) error {
+		if compat.ParseRange(expr) != nil {
+			return nil
+		}
+		return compat.CheckRange(expr)
+	})
+}
+
+// rangeFindings reports, as rule, every compatibility range that is set and
+// that check refuses.
+func rangeFindings(ctx *Context, rule string, check func(string) error) []Finding {
 	if ctx.Descriptor == nil {
 		return nil
 	}
@@ -73,8 +91,8 @@ func checkRanges(ctx *Context) []Finding {
 		if r.expr == "" {
 			continue
 		}
-		if err := compat.ParseRange(r.expr); err != nil {
-			findings = append(findings, errorAt("DESC-002", "/spec/compatibility/"+r.field, "%v", err))
+		if err := check(r.expr); err != nil {
+			findings = append(findings, errorAt(rule, "/spec/compatibility/"+r.field, "%v", err))
 		}
 	}
 	return findings
@@ -110,6 +128,11 @@ func checkSecretBinding(ctx *Context) []Finding {
 			"secretStore with a name, or to secretFile with a path")...)
 	}
 	return findings
+}
+
+// SecretBindingFindings applies DESC-004 to the descriptor d.
+func SecretBindingFindings(d *descriptor.Descriptor) []Finding {
+	return checkSecretBinding(&Context{Descriptor: d})
 }
 
 // secretParameterFindings reports every secret parameter under base that

@@ -1,0 +1,29 @@
+apiVersion: catalog.otilm.com/v1
+kind: Connector
+metadata:
+  id: example-authority-connector
+  name: Example Authority Connector
+  description: A fictional connector for release manifest tests.
+  license: Apache-2.0
+  owner: { team: example/connectors }
+  support: community
+  lifecycle: preview
+  icon: icon.svg
+spec:
+  capabilities:
+    v2:
+      interfaces:
+        - { code: authority, version: v3, features: [] }
+  compatibility:
+    platform: "^2.20.0"
+    architectures: [amd64, arm64]
+  docs:
+    path: docs/site
+  deployment:
+    kubernetes:
+      image: REGISTRY/example/example-authority-connector
+      companionImages:
+        - REGISTRY/example/example-sidecar:2.0.0
+      chart:
+        name: example-authority-connector
+      port: 8080

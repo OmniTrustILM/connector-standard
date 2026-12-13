@@ -40,7 +40,7 @@ Since: 1.0.0
 
 Since: 1.0.0
 
-**Checks.** `compatibility.platform`, `compatibility.operator` and `compatibility.kubernetes` parse as semantic version ranges in the Masterminds grammar that Helm uses, for example `^2.20.0` or `>=1.29.0`.
+**Checks.** `compatibility.platform`, `compatibility.operator` and `compatibility.kubernetes` parse as semantic version ranges in the Masterminds grammar that Helm uses, for example `^2.20.0` or `>=1.29.0`. Rules 1.1.0 add DESC-007, which also refuses a range no version satisfies.
 
 **Fix.** Write the range in that grammar. `latest`, `2.x.y.z` and free text do not parse. Mind the comparison rules in [standard.md](standard.md#speccompatibility-required).
 
@@ -83,6 +83,14 @@ Since: 1.0.0
 `host` and `containers` may both be set: `host` sizes the installation outside Kubernetes and `containers` the Kubernetes deployment. The rule reports nothing when `spec.sizing` is absent.
 
 **Fix.** Correct the field named in the finding.
+
+## DESC-007
+
+Since: 1.1.0
+
+**Checks.** Each of `compatibility.platform`, `compatibility.operator` and `compatibility.kubernetes` that parses (DESC-002) names at most 32 versions, and some version satisfies it: `>=2.0.0 <1.0.0` is refused. A pre-release satisfies a range only when the range names a pre-release.
+
+**Fix.** Correct the bounds so that the range admits the versions you support, and write it with fewer versions, for example `>=1.29.0 <2` rather than a list of `||` alternatives.
 
 ## DEPLOY-001
 
