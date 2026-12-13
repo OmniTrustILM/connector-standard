@@ -103,6 +103,17 @@ func TestImageErrorsNameTheReference(t *testing.T) {
 	}
 }
 
+func TestArtifactRefusesAnUnreadableChartConfig(t *testing.T) {
+	reg := registrytest.New(t)
+	priv, pub := registrytest.NewKey(t)
+	digest := reg.PushChartConfig(t, "charts/example:1.0.0", []byte("not json"))
+	reg.Sign(t, "charts/example", digest, priv)
+	_, err := New([]Key{parseKey(t, pub)}).Artifact(context.Background(), reg.Host+"/charts/example:1.0.0")
+	if err == nil || !strings.Contains(err.Error(), "chart config") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestArtifact(t *testing.T) {
 	ctx := context.Background()
 	reg := registrytest.New(t)
@@ -116,7 +127,7 @@ func TestArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Digest != digest.String() || got.KeyID != key.ID {
+	if got.Digest != digest.String() || got.KeyID != key.ID || got.Version != "1.0.0" {
 		t.Errorf("got %+v", got)
 	}
 

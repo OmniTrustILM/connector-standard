@@ -93,9 +93,13 @@ func TestCatalogIndexReplacesIndexFile(t *testing.T) {
 	_, pub := registrytest.NewKey(t)
 	catalogtest.Write(t, dir, pub)
 	path := filepath.Join(dir, catalog.IndexFile)
-	if err := os.WriteFile(path, []byte("{}\n"), 0o444); err != nil {
+	if code, _, errOut := runCmd(t, "catalog", "index", dir); code != exitOK {
+		t.Fatalf("exit %d, %s", code, errOut)
+	}
+	if err := os.Chmod(path, 0o444); err != nil {
 		t.Fatal(err)
 	}
+	catalogtest.WriteRelease(t, dir, catalogtest.Release{ID: "example-authority-connector", Version: "1.2.0"})
 	if code, _, errOut := runCmd(t, "catalog", "index", dir); code != exitOK {
 		t.Fatalf("exit %d, %s", code, errOut)
 	}
@@ -166,6 +170,41 @@ func TestCatalogVerifyOCI(t *testing.T) {
 	code, _, errOut = runCmd(t, "catalog", "verify", "--key", keyFile, reg.Host+"/example/connector-catalog:escape")
 	if code != exitUsage || !strings.Contains(errOut, `title "../outside.yaml" is not a relative path inside the catalog`) {
 		t.Errorf("layer title with ..: exit %d, %s", code, errOut)
+	}
+}
+
+func TestCatalogVerifyPullsOnlyMissingRegistryReferences(t *testing.T) {
+	_, keyFile := signedCatalogDir(t)
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("registry.test", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for input, want := range map[string]string{
+		"registry.test":           "registry.test must be a directory",
+		"registry.test/catalog:1": "not a directory",
+		"example/catalog:1":       "no such file or directory",
+		"missing-catalog":         "no such file or directory",
+	} {
+		code, _, errOut := runCmd(t, "catalog", "verify", "--key", keyFile, input)
+		if code != exitUsage || !strings.Contains(errOut, want) {
+			t.Errorf("%s: exit %d, %s", input, code, errOut)
+		}
+	}
+}
+
+func TestIsRegistryReference(t *testing.T) {
+	for ref, want := range map[string]bool{
+		"registry.example/catalog:1": true,
+		"127.0.0.1:5000/catalog:1":   true,
+		"localhost/catalog:1":        true,
+		"example/catalog:1":          false,
+		"catalog":                    false,
+		"registry.example/Catalog":   false,
+		"./registry.example/catalog": false,
+	} {
+		if got := isRegistryReference(ref); got != want {
+			t.Errorf("%s: got %t", ref, got)
+		}
 	}
 }
 

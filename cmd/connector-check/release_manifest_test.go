@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -68,6 +69,19 @@ func (f *releaseFixture) repo(t *testing.T, edit func(dir string)) string {
 	return dir
 }
 
+func editDescription(t *testing.T, dir, description string) {
+	t.Helper()
+	path := filepath.Join(dir, "connector.yaml")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := regexp.MustCompile(`(?m)^  description: .*$`).ReplaceAllString(string(raw), "  description: "+description)
+	if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (f *releaseFixture) args(extra ...string) []string {
 	return append([]string{"release-manifest", "--key", f.keyFile, "--chart-repository", "oci://" + f.reg.Host + "/charts", "--chart-version", "1.2.0"}, extra...)
 }
@@ -76,6 +90,9 @@ func TestReleaseManifest(t *testing.T) {
 	f := newReleaseFixture(t)
 	dir := f.repo(t, nil)
 	commit := gittest.Git(t, dir, "rev-parse", "HEAD")
+	editDescription(t, dir, "Committed after the tag.")
+	gittest.Commit(t, dir)
+	editDescription(t, dir, "Not committed.")
 	out := filepath.Join(t.TempDir(), "manifest.yaml")
 
 	code, stdout, stderr := runCmd(t, f.args("--ref", "v1.2.0", "--publisher", "example", "--notes-file", releaseNotes, "--out", out, dir)...)
@@ -103,6 +120,9 @@ func TestReleaseManifest(t *testing.T) {
 	a := m.Artifacts
 	if a.Image.Digest != f.image || a.CompanionImages[0].Digest != f.sidecar || a.Chart.Digest != f.chart {
 		t.Errorf("digests %s %s %s, registry has %s %s %s", a.Image.Digest, a.CompanionImages[0].Digest, a.Chart.Digest, f.image, f.sidecar, f.chart)
+	}
+	if md, _ := m.Descriptor["metadata"].(map[string]any); md["description"] != "A fictional connector for release manifest tests." {
+		t.Errorf("descriptor not from the tag: %v", md["description"])
 	}
 	if len(m.Changes) != 2 || strings.Contains(m.ReleaseNotes, "ilm:changes") {
 		t.Errorf("changes %+v, notes %q", m.Changes, m.ReleaseNotes)
@@ -220,7 +240,7 @@ func TestReleaseManifestWithoutDescriptor(t *testing.T) {
 	}
 	gittest.Init(t, dir)
 	code, _, stderr := runCmd(t, "release-manifest", "--version", "1.0.0", "--repository", "https://git.example.com/example/x", dir)
-	if code != 2 || !strings.Contains(stderr, "has no connector.yaml") {
+	if code != 1 || !strings.Contains(stderr, "LAYOUT-001") || !strings.Contains(stderr, "does not pass check") {
 		t.Errorf("exit %d, %s", code, stderr)
 	}
 }

@@ -121,16 +121,18 @@ func checkSigned(root *os.Root, rel string, data []byte, keys []signingKey) erro
 }
 
 type verifier struct {
-	root   *os.Root
-	p      problems
-	listed map[string]bool
+	root    *os.Root
+	p       problems
+	listed  map[string]bool
+	support map[string]string
 }
 
 // Verify checks the signed catalog in dir at the time now: the index is
 // signed with one of trusted, which the index lists and which is valid at
 // now; every listed file has its sha256 and is signed with a listed key valid
 // at now; every release and advisory is at its canonical path and holds the
-// record its index entry names; and no file under products/, keys/ or
+// record its index entry names; every product has the support level of its
+// publisher's record; and no file under products/, keys/ or
 // publishers/ is unlisted. Nothing the index lists is read before its
 // signature verifies with one of trusted.
 func Verify(dir string, trusted []*ecdsa.PublicKey, now time.Time) (*Index, error) {
@@ -143,7 +145,7 @@ func Verify(dir string, trusted []*ecdsa.PublicKey, now time.Time) (*Index, erro
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", IndexFile, err)
 	}
-	v := &verifier{root: root, listed: map[string]bool{}}
+	v := &verifier{root: root, listed: map[string]bool{}, support: map[string]string{}}
 	violations, err := ValidateIndex(raw)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", IndexFile, err)
@@ -181,6 +183,7 @@ func Verify(dir string, trusted []*ecdsa.PublicKey, now time.Time) (*Index, erro
 			v.checkIdentity(f, data)
 		}
 	}
+	v.checkSupport(index)
 	v.unlisted()
 	return index, v.p.err()
 }
@@ -261,6 +264,20 @@ func listedFiles(index *Index) []listedFile {
 	return out
 }
 
+// checkSupport checks that every product has the support level of its
+// publisher's record, as read from the verified records.
+func (v *verifier) checkSupport(index *Index) {
+	for _, p := range index.Products {
+		support, ok := v.support[p.Publisher]
+		switch {
+		case !ok && !slices.ContainsFunc(index.Publishers, func(e IndexPublisher) bool { return e.Publisher == p.Publisher }):
+			v.p.add(IndexFile, "product %s/%s has no publisher record", p.Publisher, p.ID)
+		case ok && support != p.Support:
+			v.p.add(IndexFile, "product %s/%s has support %s, publisher %s has %s", p.Publisher, p.ID, p.Support, p.Publisher, support)
+		}
+	}
+}
+
 func publisherIdentity(publisher string) string {
 	return "publisher " + publisher
 }
@@ -315,7 +332,8 @@ func checkHead(gotAPIVersion, gotKind, kind string) error {
 }
 
 // checkIdentity checks that a publisher, a release or an advisory is at its
-// canonical path and holds the record its index entry names.
+// canonical path and holds the record its index entry names, and keeps the
+// support level of a publisher record that does.
 func (v *verifier) checkIdentity(f listedFile, data []byte) {
 	if f.Path != f.canonical {
 		v.p.add(f.Path, "%s belongs at %s", f.want, f.canonical)
@@ -328,6 +346,13 @@ func (v *verifier) checkIdentity(f listedFile, data []byte) {
 	}
 	if got != f.want {
 		v.p.add(f.Path, "the file is %s, the index lists %s", got, f.want)
+		return
+	}
+	if path.Dir(f.canonical) != publishersDir {
+		return
+	}
+	if record, err := ParsePublisher(data); err == nil {
+		v.support[record.Publisher] = record.Support
 	}
 }
 

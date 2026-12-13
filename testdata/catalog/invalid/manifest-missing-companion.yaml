@@ -112,12 +112,17 @@ artifacts:
   companionImages: []
   operatorManifest:
     path: deploy/operator/example-authority-connector.connector.yaml
-    sha256: dd55378465173ede2d7ea4c5aa20f69753282c76f8f16d383da417ebdf45f78c
+    sha256: 0784d285415da97bf6cb5aab4e5b55b71245dd9d1924bffad9ba2a19ab0ad09d
     content: |
-      apiVersion: example.com/v1
+      apiVersion: otilm.com/v1alpha1
       kind: Connector
       metadata:
         name: example-authority-connector
+      spec:
+        image:
+          repository: registry.example.com/example/example-authority-connector
+        service:
+          port: 8080
 signatures:
   companionImages:
     - { name: registry.example.com/example/example-helper:1.0.0, keyId: "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" }

@@ -3,11 +3,16 @@ package main
 import (
 	"context"
 	"crypto/ecdsa"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+
+	"github.com/google/go-containerregistry/pkg/name"
 
 	"github.com/OmniTrustILM/connector-standard/internal/catalog"
 	"github.com/OmniTrustILM/connector-standard/internal/registry"
@@ -116,7 +121,11 @@ func runCatalogVerify(ctx context.Context, args []string, stdout, stderr io.Writ
 		trusted = append(trusted, key)
 	}
 	dir := pos[0]
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+	pull, err := isPullable(dir)
+	if err != nil {
+		return fail(stderr, "%v", err)
+	}
+	if pull {
 		pulled, err := os.MkdirTemp("", "connector-catalog-")
 		if err != nil {
 			return fail(stderr, "%v", err)
@@ -134,4 +143,32 @@ func runCatalogVerify(ctx context.Context, args []string, stdout, stderr io.Writ
 	}
 	fmt.Fprintf(stdout, "catalog %s serial %d verified\n", index.Catalog, index.Serial)
 	return exitOK
+}
+
+// isPullable reports whether input names an OCI artifact to pull rather than a
+// catalog directory: a path that does not exist and that is a reference with
+// an explicit registry host.
+func isPullable(input string) (bool, error) {
+	info, err := os.Stat(input)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && isRegistryReference(input):
+		return true, nil
+	case err != nil:
+		return false, err
+	case !info.IsDir():
+		return false, fmt.Errorf("%s must be a directory", input)
+	}
+	return false, nil
+}
+
+// isRegistryReference reports whether ref is a valid OCI reference that names
+// its registry host explicitly.
+func isRegistryReference(ref string) bool {
+	host, _, ok := strings.Cut(ref, "/")
+	explicit := host == "localhost" || (strings.ContainsAny(host, ".:") && !strings.HasPrefix(host, "."))
+	if !ok || !explicit {
+		return false
+	}
+	_, err := name.ParseReference(ref)
+	return err == nil
 }

@@ -326,7 +326,7 @@ func TestParseNotes(t *testing.T) {
 		t.Errorf("changes %+v", changes)
 	}
 
-	notes, changes, err = ParseNotes("  Plain notes.\n")
+	notes, changes, err = ParseNotes("\n \nPlain notes.\n\n")
 	if notes != "Plain notes." || changes != nil || err != nil {
 		t.Errorf("plain: %q %v %v", notes, changes, err)
 	}
@@ -346,6 +346,22 @@ func TestParseNotes(t *testing.T) {
 	}
 	if _, _, err := ParseNotes("```yaml ilm:changes\n[]\n---\n- {type: migration, summary: Run the migration.}\n```\n"); err == nil || !strings.Contains(err.Error(), "exactly one YAML document") {
 		t.Errorf("two documents: %v", err)
+	}
+}
+
+func TestParseNotesKeepsCodeBlockIndentation(t *testing.T) {
+	code := "    example-cli renew\n    example-cli status"
+	for name, tc := range map[string]struct{ notes, want string }{
+		"after the block":  {"Notes.\n\n```yaml ilm:changes\n[]\n```\n\n" + code + "\n", "Notes.\n\n" + code},
+		"before the block": {"\n" + code + "\n\n```yaml ilm:changes\n[]\n```\n", code},
+		"without a block":  {"\n\n" + code + "\n", code},
+	} {
+		t.Run(name, func(t *testing.T) {
+			notes, _, err := ParseNotes(tc.notes)
+			if err != nil || notes != tc.want {
+				t.Errorf("got %q, %v", notes, err)
+			}
+		})
 	}
 }
 

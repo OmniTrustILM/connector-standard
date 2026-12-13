@@ -22,7 +22,7 @@ Every record is a YAML file with `apiVersion: catalog.otilm.com/v1` and a `kind`
 
 **Advisory** (`kind: Advisory`, `schema/advisory.v1.schema.json`). What may change after a release. An advisory has a `number` per product and a `revision`; a correction is a new revision of the same number. It names the releases it `affects` as a version range that at least one version satisfies, pre-releases included, the `action`, a `reason`, what a `reader` must do, and when it was `published`. See [Lifecycle and advisories](#lifecycle-and-advisories).
 
-**Index** (`index.json`, `kind: CatalogIndex`, `schema/index.v1.schema.json`). Generated, never written by hand. It lists the catalog keys, the publisher records and every product with its releases and advisories, and gives the sha256 of each file it lists. A product's `name`, `lifecycle` and `replacedBy` come from its newest release unless a lifecycle advisory changes them (see [Lifecycle and advisories](#lifecycle-and-advisories)), and `support` comes from the publisher record. The index holds no generation time, so the same files always give the same bytes.
+**Index** (`index.json`, `kind: CatalogIndex`, `schema/index.v1.schema.json`). Generated, never written by hand. It lists the catalog keys, the publisher records and every product with its releases and advisories, and gives the sha256 of each file it lists. A product's `name`, `lifecycle` and `replacedBy` come from its newest release unless a lifecycle advisory changes them (see [Lifecycle and advisories](#lifecycle-and-advisories)), and `support` comes from the publisher record. The index holds no generation time: the same files and the same previous index give the same bytes.
 
 The catalog also holds a publisher record per publisher (`kind: Publisher`), its keys (`kind: KeyList`), its name and visibility (`kind: Catalog`), and in the public catalog a consent list (`kind: ConsentList`).
 
@@ -77,7 +77,7 @@ It then:
 
 It refuses a commit whose tree holds paths that differ only in case or a symlink that resolves outside the tree (following the other symlinks in it) or through more than 40 symlinks, a chart reference that is not a Helm chart, a manifest served with a Content-Type other than its `mediaType`, an image index that has no runnable manifest or lacks one for a declared architecture, and it refuses when an artifact or a signature is missing, when a signature does not verify with any given key, when a path in the descriptor leaves the repository, and when the release notes hold an invalid or a second `ilm:changes` block, or an `ilm:changes` fence that does not open with ```` ```yaml ilm:changes ```` at the start of a line. Registry credentials come from the Docker configuration, never from flags.
 
-Exit codes: 0 the manifest was written, 1 the repository at the commit does not pass `check` (the findings go to standard error), 2 any other refusal or usage error.
+Exit codes: 0 the manifest was written, 1 the repository at the commit does not pass `check`, a commit without a root `connector.yaml` included (the findings go to standard error), 2 any other refusal or usage error.
 
 ### Structured changes in release notes
 
@@ -112,10 +112,11 @@ A connector repository in the OmniTrustILM organisation calls the organisation's
 A connector outside the organisation can be listed too. Submission is reviewed by the catalog maintainers; it is not self-service.
 
 1. Publish the release: tag it, push the image and the chart to a registry, and sign both with cosign.
-2. Build the manifest with the public `connector-check` image, on the repository wherever it is hosted. When the registry needs a login, mount your Docker configuration at `/tmp/.docker/config.json`; a credential helper on the host is not available in the container.
+2. Build the manifest with the public `connector-check` image, on the repository wherever it is hosted. When the registry needs a login, mount your Docker configuration read-only at `/tmp/.docker/config.json` and run as your own user and group, so that the container can read the file; a credential helper on the host is not available in the container.
 
    ```sh
-   docker run --rm \
+   docker run --rm --user "$(id -u):$(id -g)" \
+     -v "$HOME/.docker/config.json:/tmp/.docker/config.json:ro" \
      -v "$PWD:/repo" \
      -v "$PWD/cosign.pub:/keys/cosign.pub:ro" \
      -v "$PWD/release-notes.md:/notes.md:ro" \
@@ -151,7 +152,7 @@ approved: "2026-11-01T00:00:00Z"
 ```
 
 - `publisher` is a lower-case DNS label. The catalog assigns it: the first-party publisher is `omnitrust`, and a maintainer picks the name for any other publisher.
-- `repositories` are https URLs on any Git host, without credentials (no `user@` or `user:password@`). A manifest whose `source.repository` is not listed for its publisher is refused.
+- `repositories` are https URLs on any Git host, without credentials (no `user@` or `user:password@`), a query or a fragment. A manifest whose `source.repository` is not listed for its publisher is refused.
 - `keys` are the PEM public keys (ECDSA) that sign the publisher's images and charts. `catalog index` refuses a manifest whose recorded key id is not one of them, and `catalog resolve` refuses one whose artifacts are not signed by one of them. A reader checks a signed external installer against these keys too.
 - `support` is set by the catalog, not by the descriptor, and the index shows it for every product of the publisher:
   - `official`: built and supported by OmniTrustILM.
@@ -249,25 +250,27 @@ The previous index is `--base`, or the `index.json` in `<dir>` without it. The s
 - a file under `products/` in the wrong place, or whose `publisher`, `id`, `version` or `number` does not match its path;
 - a signature bundle under `products/` or `publishers/` whose file is missing, is not a regular file, or is itself a signature bundle;
 - a manifest whose publisher has no record, or whose `source.repository` is not in that record;
-- in the public catalog, a manifest from a non-public repository that `consent.yaml` does not list;
+- in the public catalog, a manifest from a non-public repository that `consent.yaml` does not list. Repository URLs are compared without a trailing `/` or `.git`, as `release-manifest` records them;
 - a manifest whose image or companion image `platforms` lack `linux/<arch>` for an architecture in the descriptor's `spec.compatibility.architectures`;
 - a manifest whose recorded signature key id is not a key of its publisher's record. `catalog index` does not read the registry, so this does not show who signed the artifacts; `catalog resolve` does;
 - the same catalog key under two ids;
-- against the previous index: a release that changed or was removed, and an advisory that was removed, has a lower revision, or changed without a new revision;
+- a previous index that does not validate;
+- against the previous index: a `catalog.yaml` visibility other than the index's, a release that changed or was removed, and an advisory that was removed, has a lower revision, or changed without a new revision;
 - an `index.json` larger than 4 MiB, which `catalog verify` would not read.
 
 `catalog resolve` checks every release manifest under `products/` against the registry, or with `--base` only the releases that index does not list, using the keys of the publisher's record:
 
 - the image and every companion image resolve at their index digest, their platforms are the manifest's `platforms` (os, arch, variant and digest) as the registry reports them, and their cosign signature (an OCI referrer) verifies with the publisher's key whose id the manifest records in `signatures`;
-- the chart resolves at `artifacts.chart.ref` and `digest`, is a Helm chart, and its signature verifies the same way.
+- the chart resolves at `artifacts.chart.ref` and `digest`, is a Helm chart whose configuration records `artifacts.chart.version` as its version, and its signature verifies the same way.
 
 It reads registry credentials from the Docker configuration. Exit codes: 0 passes, 1 a release is refused (every problem listed as `path: reason`), 2 usage error or unreadable catalog or base index. The catalog's CI runs `catalog resolve --base <index.json of the base branch>` on every pull request.
 
-`catalog verify` checks a catalog as a reader does, either a directory or the catalog's OCI artifact (each file a layer named by its path), at the current time:
+`catalog verify` checks a catalog as a reader does, either a directory or the catalog's OCI artifact (each file a layer named by its path), at the current time. An argument is pulled as an OCI artifact only when no such path exists and it is a reference that names its registry host (one with a `.` or `:`, or `localhost`):
 
 - The index signature verifies with one of the `--key` keys before anything the index lists is read, and that key is listed in the index, inside its validity and not revoked.
 - Every file the index lists exists, is at most 4 MiB, has the listed sha256, and its bundle verifies with a key the index lists that is valid and not revoked. A bundle holds a message signature and no other content.
 - Every publisher record is at `publishers/<publisher>.yaml` of its index entry and holds that publisher, and every release and advisory is at the path of its index entry's publisher, id and version or number, and holds that record (an advisory also its revision).
+- Every product has the `support` of its publisher's record.
 - No file under `products/`, `keys/` or `publishers/` is missing from the index, apart from the signature bundles of listed files and `keys/keys.yaml`, whose content the index carries.
 
 Exit codes: 0 passes, 1 the catalog is refused (every problem listed as `path: reason`), 2 usage error, unreadable key or failed pull.

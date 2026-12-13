@@ -234,6 +234,14 @@ func TestVerifyChecksRecordsAgainstTheirIndexEntries(t *testing.T) {
 			writeOtherPublisher(t, dir, publisherPath)
 			index.Publishers[0].SHA256 = sha256File(t, dir, publisherPath)
 		}, publisherPath + ": the file is publisher other, the index lists publisher example"},
+		"product support other than its publisher record": {func(t *testing.T, dir string, index *catalog.Index) {
+			index.Products[0].Support = "community"
+		}, "index.json: product example/example-authority-connector has support community, publisher example has official"},
+		"product without a publisher record": {func(t *testing.T, dir string, index *catalog.Index) {
+			index.Publishers = nil
+			remove(t, dir, publisherPath)
+			remove(t, dir, publisherPath+catalog.BundleSuffix)
+		}, "index.json: product example/example-authority-connector has no publisher record"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

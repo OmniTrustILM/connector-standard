@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -357,7 +358,7 @@ func ParseNotes(notes string) (string, []catalog.Change, error) {
 		return "", nil, err
 	}
 	if b == nil {
-		return strings.TrimSpace(notes), nil, nil
+		return trimBlankLines(notes), nil, nil
 	}
 	block := notes[b[1]:b[2]]
 	if err := schemacheck.CheckDocuments([]byte(block), "ilm:changes block"); err != nil {
@@ -369,8 +370,26 @@ func ParseNotes(notes string) (string, []catalog.Change, error) {
 	if err := dec.Decode(&changes); err != nil {
 		return "", nil, fmt.Errorf("ilm:changes block: %w", err)
 	}
-	rest := strings.TrimSpace(notes[:b[0]]) + "\n\n" + strings.TrimSpace(notes[b[3]:])
-	return strings.TrimSpace(rest), changes, nil
+	before, after := trimBlankLines(notes[:b[0]]), trimBlankLines(notes[b[3]:])
+	if before == "" || after == "" {
+		return before + after, changes, nil
+	}
+	return before + "\n\n" + after, changes, nil
+}
+
+// trimBlankLines removes the blank lines at the start of s and the white space
+// at its end, keeping the indentation of its first line.
+func trimBlankLines(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return ""
+	}
+	for {
+		line, rest, _ := strings.Cut(s, "\n")
+		if strings.TrimSpace(line) != "" {
+			return strings.TrimRightFunc(s, unicode.IsSpace)
+		}
+		s = rest
+	}
 }
 
 // Encode writes m as YAML and refuses a manifest that does not validate.

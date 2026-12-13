@@ -18,6 +18,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strings"
 	"testing"
 
@@ -128,19 +129,55 @@ func (r *Registry) PushImageForVariant(t *testing.T, ref, os, arch, variant stri
 	return r.write(t, ref, img)
 }
 
-// PushChart pushes an artifact shaped like a Helm chart and returns its digest.
+// PushChart pushes an artifact shaped like a Helm chart whose configuration
+// records the version ref's tag names, and returns its digest.
 func (r *Registry) PushChart(t *testing.T, ref string) v1.Hash {
 	t.Helper()
+	parsed := r.ref(t, ref)
+	config, err := json.Marshal(map[string]string{
+		"apiVersion": "v2",
+		"name":       path.Base(parsed.Context().RepositoryStr()),
+		"version":    strings.ReplaceAll(parsed.Identifier(), "_", "+"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.PushChartConfig(t, ref, config)
+}
+
+// PushChartConfig pushes an artifact shaped like a Helm chart with config as
+// its configuration, and returns its digest.
+func (r *Registry) PushChartConfig(t *testing.T, ref string, config []byte) v1.Hash {
+	t.Helper()
+	target := r.ref(t, ref)
 	content := make([]byte, 64)
 	if _, err := rand.Read(content); err != nil {
 		t.Fatal(err)
 	}
-	img := mutate.ConfigMediaType(mutate.MediaType(empty.Image, types.OCIManifestSchema1), helmConfigMediaType)
-	img, err := mutate.Append(img, mutate.Addendum{Layer: static.NewLayer(content, helmChartMediaType)})
+	cfg := static.NewLayer(config, helmConfigMediaType)
+	layer := static.NewLayer(content, helmChartMediaType)
+	for _, l := range []v1.Layer{cfg, layer} {
+		if err := remote.WriteLayer(target.Context(), l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := json.Marshal(v1.Manifest{
+		SchemaVersion: 2,
+		MediaType:     types.OCIManifestSchema1,
+		Config:        descriptor(t, cfg),
+		Layers:        []v1.Descriptor{descriptor(t, layer)},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return r.write(t, ref, img)
+	if err := remote.Put(target, rawManifest{raw, types.OCIManifestSchema1}); err != nil {
+		t.Fatal(err)
+	}
+	digest, _, err := v1.SHA256(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return digest
 }
 
 // PushRawIndex pushes an OCI image index of manifests, which need not exist,

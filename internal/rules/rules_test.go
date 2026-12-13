@@ -2,6 +2,7 @@ package rules
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,11 +47,25 @@ func TestRunSkipsNewerRules(t *testing.T) {
 	}
 }
 
+func TestRunAppliesDESC007FromRules110(t *testing.T) {
+	for version, want := range map[string]bool{"1.0.0": false, "1.1.0": true} {
+		ctx := load(t, "example-authority-connector")
+		ctx.Descriptor.Spec.Compatibility.Platform = ">=2.0.0 <1.0.0"
+		got, err := Run(ctx, version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(got, func(f Finding) bool { return f.Rule == ruleDesc007 }) != want {
+			t.Errorf("rules %s: findings %v", version, got)
+		}
+	}
+}
+
 func TestRunValidDescriptorsHaveNoFindings(t *testing.T) {
 	for _, name := range []string{"example-authority-connector", "example-external-connector", "future"} {
 		ctx := load(t, name)
 		for _, f := range mustRun(t, ctx) {
-			if f.Rule == "DESC-001" || f.Rule == "DESC-002" || f.Rule == "DESC-003" || f.Rule == "DESC-004" || f.Rule == "DESC-006" {
+			if f.Rule == "DESC-001" || f.Rule == "DESC-002" || f.Rule == "DESC-003" || f.Rule == "DESC-004" || f.Rule == "DESC-006" || f.Rule == ruleDesc007 {
 				t.Errorf("%s: unexpected %v", name, f)
 			}
 		}

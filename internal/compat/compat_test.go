@@ -38,6 +38,26 @@ func TestVectors(t *testing.T) {
 	}
 }
 
+func TestParseRangeChecksSyntaxOnly(t *testing.T) {
+	for _, expr := range []string{">=2.0.0 <1.0.0", strings.Repeat(">=1.0.0 ", maxVersions+1)} {
+		if err := ParseRange(expr); err != nil {
+			t.Errorf("ParseRange(%q): %v", expr, err)
+		}
+	}
+}
+
+func TestCheckRangeAtLargestComponents(t *testing.T) {
+	const largest = "18446744073709551615"
+	for _, expr := range []string{">=" + largest + ".0.0", ">=0." + largest + ".0", ">=0.0." + largest, largest + "." + largest + "." + largest} {
+		if err := CheckRange(expr); err != nil {
+			t.Errorf("CheckRange(%q): %v", expr, err)
+		}
+	}
+	if err := CheckRange(">" + largest + "." + largest + "." + largest); err == nil {
+		t.Error("CheckRange accepted a range above the largest version")
+	}
+}
+
 func TestParseRangeRejectsGarbage(t *testing.T) {
 	for _, expr := range []string{"2.x.y.z", "", " ", "latest"} {
 		if err := ParseRange(expr); err == nil {
@@ -49,15 +69,15 @@ func TestParseRangeRejectsGarbage(t *testing.T) {
 	}
 }
 
-func TestParseRangeRejectsEmptyRanges(t *testing.T) {
+func TestCheckRangeRejectsEmptyRanges(t *testing.T) {
 	for _, expr := range []string{">=2.0.0 <1.0.0", ">=2.0.0, <1.0.0", ">1.0.0 <=1.0.0", ">=1.0.0 <1.0.0", ">=2.0.0 <2.0.0-rc.1", ">=2.0.0 <1.0.0 || >3.0.0 <3.0.0", ">=2.0.0 <1", "^2.0.0 <1.0.0", "~2.1.0 >=2.2", "2.x <2.0.0", "1.2.3 - 1.4.0 >1.4.0"} {
-		if err := ParseRange(expr); err == nil {
-			t.Errorf("ParseRange(%q) accepted a range no version satisfies", expr)
+		if err := CheckRange(expr); err == nil {
+			t.Errorf("CheckRange(%q) accepted a range no version satisfies", expr)
 		}
 	}
 	for _, expr := range []string{">=1.0.0 <=1.0.0", ">=2.0.0 <1.0.0 || ^3.0.0", ">=2.0.0-rc.1 <2.0.0", ">1.0.0-alpha <1.0.0-alpha.1", ">=1.2.x-alpha <1.2.0", "^1.2.x-beta <1.2.0", ">1.0.0-xyz <1.0.0-xz", ">1.0.0 <1.0.1-rc.1", ">1 <2.0.0-rc.1", "<0.0.0-rc.1", ">=1.29.0 <2", "1.0.0 - 2.0.0", "<1.0.0 >=0.9.0"} {
-		if err := ParseRange(expr); err != nil {
-			t.Errorf("ParseRange(%q): %v", expr, err)
+		if err := CheckRange(expr); err != nil {
+			t.Errorf("CheckRange(%q): %v", expr, err)
 		}
 	}
 }
@@ -93,21 +113,21 @@ func satisfies(expr, version string) (bool, error) {
 	return constraint.Check(&release), nil
 }
 
-func TestParseRangeRefusesTooManyVersions(t *testing.T) {
+func TestCheckRangeRefusesTooManyVersions(t *testing.T) {
 	expr := strings.Repeat(">2.0.0 <1.0.0 || ", 1000) + ">=1.0.0"
-	if err := ParseRange(expr); err == nil || !strings.Contains(err.Error(), "versions") {
+	if err := CheckRange(expr); err == nil || !strings.Contains(err.Error(), "versions") {
 		t.Errorf("got %v", err)
 	}
 }
 
-func TestParseAffectedRangeIncludesPreReleases(t *testing.T) {
-	if err := ParseRange(">1.0.0 <1.0.1"); err == nil {
-		t.Error("ParseRange accepted a range only pre-releases satisfy")
+func TestCheckAffectedRangeIncludesPreReleases(t *testing.T) {
+	if err := CheckRange(">1.0.0 <1.0.1"); err == nil {
+		t.Error("CheckRange accepted a range only pre-releases satisfy")
 	}
-	if err := ParseAffectedRange(">1.0.0 <1.0.1"); err != nil {
+	if err := CheckAffectedRange(">1.0.0 <1.0.1"); err != nil {
 		t.Error(err)
 	}
-	if err := ParseAffectedRange(">=2.0.0 <1.0.0"); err == nil {
+	if err := CheckAffectedRange(">=2.0.0 <1.0.0"); err == nil {
 		t.Error("accepted an empty range")
 	}
 }

@@ -215,8 +215,13 @@ func (r *resolver) chart(ctx context.Context, c catalog.Chart, recorded string) 
 	if client == nil {
 		return
 	}
-	if _, err := client.Artifact(ctx, repo+"@"+c.Digest); err != nil {
+	got, err := client.Artifact(ctx, repo+"@"+c.Digest)
+	if err != nil {
 		r.add("/artifacts/chart", "%v", err)
+		return
+	}
+	if got.Version != c.Version {
+		r.add("/artifacts/chart/version", "the chart's version is %s", got.Version)
 	}
 }
 

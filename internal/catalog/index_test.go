@@ -194,6 +194,14 @@ func TestBuildIndexBase(t *testing.T) {
 		"advisory changed without a new revision": {func(t *testing.T, dir string) {
 			catalogtest.WriteAdvisory(t, dir, catalogtest.Advisory{ID: "example-authority-connector", Number: 1, Revision: 2, Lifecycle: "deprecated"})
 		}, "products/example/example-authority-connector/advisories/1.yaml: changed without a new revision since the base index"},
+		"removed advisory": {func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, "products/example/example-authority-connector/advisories/1.yaml")); err != nil {
+				t.Fatal(err)
+			}
+		}, "products/example/example-authority-connector/advisories/1.yaml: removed since the base index"},
+		"catalog visibility changed": {func(t *testing.T, dir string) {
+			replaceInFile(t, dir, "catalog.yaml", "visibility: public\n", "visibility: private\n")
+		}, "catalog.yaml: visibility private differs from public in the base index"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -206,6 +214,33 @@ func TestBuildIndexBase(t *testing.T) {
 				t.Errorf("got %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestBuildIndexRefusesAnInvalidBase(t *testing.T) {
+	for _, base := range []string{"null", "{}"} {
+		t.Run(base, func(t *testing.T) {
+			dir := newCatalog(t)
+			if _, _, err := catalog.BuildIndex(dir, []byte(base)); err == nil || !strings.Contains(err.Error(), "base index.json") {
+				t.Errorf("--base: got %v", err)
+			}
+			catalogtest.WriteFile(t, dir, catalog.IndexFile, base)
+			if _, _, err := catalog.BuildIndex(dir, nil); err == nil || !strings.Contains(err.Error(), "base index.json") {
+				t.Errorf("index.json: got %v", err)
+			}
+		})
+	}
+}
+
+func TestBuildIndexComparesCanonicalRepositoryURLs(t *testing.T) {
+	internal := catalogtest.Release{ID: "example-internal-connector", Version: "1.0.0", Visibility: "internal", Repository: catalogtest.Repository("example-internal-connector") + ".git"}
+	dir := newCatalog(t)
+	catalogtest.WriteRelease(t, dir, catalogtest.Release{ID: "example-authority-connector", Version: "1.2.0", Repository: catalogtest.Repository("example-authority-connector") + ".git"})
+	catalogtest.WriteRelease(t, dir, internal)
+	catalogtest.WriteFile(t, dir, "consent.yaml", "apiVersion: catalog.otilm.com/v1\nkind: ConsentList\nentries:\n"+
+		"  - repository: "+catalogtest.Repository(internal.ID)+"/\n    approvedBy: catalog-maintainer\n    date: \"2026-12-01T00:00:00Z\"\n")
+	if _, _, err := catalog.BuildIndex(dir, nil); err != nil {
+		t.Errorf("got %v", err)
 	}
 }
 

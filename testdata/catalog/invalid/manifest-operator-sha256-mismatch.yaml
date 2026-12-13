@@ -114,10 +114,15 @@ artifacts:
     path: deploy/operator/example-authority-connector.connector.yaml
     sha256: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
     content: |
-      apiVersion: example.com/v1
+      apiVersion: otilm.com/v1alpha1
       kind: Connector
       metadata:
         name: example-authority-connector
+      spec:
+        image:
+          repository: registry.example.com/example/example-authority-connector
+        service:
+          port: 8080
 signatures:
   image: { keyId: "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" }
   chart: { keyId: "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" }

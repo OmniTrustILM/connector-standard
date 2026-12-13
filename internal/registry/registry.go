@@ -97,8 +97,9 @@ type Image struct {
 
 // Artifact is a resolved, signed Helm chart.
 type Artifact struct {
-	Digest string
-	KeyID  string
+	Digest  string
+	KeyID   string
+	Version string // the version in the chart's configuration
 }
 
 func (c *Client) options(ctx context.Context) []remote.Option {
@@ -213,15 +214,20 @@ func (c *Client) config(ctx context.Context, repo name.Repository, raw []byte) (
 	if err != nil {
 		return nil, err
 	}
-	layer, err := remote.Layer(repo.Digest(m.Config.Digest.String()), c.options(ctx)...)
-	if err != nil {
-		return nil, err
-	}
-	data, err := readLimited(layer, maxConfigSize)
+	data, err := c.readConfig(ctx, repo, m.Config.Digest)
 	if err != nil {
 		return nil, err
 	}
 	return v1.ParseConfigFile(bytes.NewReader(data))
+}
+
+// readConfig reads the configuration blob digest in repo.
+func (c *Client) readConfig(ctx context.Context, repo name.Repository, digest v1.Hash) ([]byte, error) {
+	layer, err := remote.Layer(repo.Digest(digest.String()), c.options(ctx)...)
+	if err != nil {
+		return nil, err
+	}
+	return readLimited(layer, maxConfigSize)
 }
 
 // Artifact resolves ref, a Helm chart with a tag or digest, and verifies its signature.
@@ -245,7 +251,26 @@ func (c *Client) Artifact(ctx context.Context, ref string) (*Artifact, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", ref, err)
 	}
-	return &Artifact{Digest: desc.Digest.String(), KeyID: keyID}, nil
+	version, err := c.chartVersion(ctx, r.Context(), m.Config.Digest)
+	if err != nil {
+		return nil, fmt.Errorf("%s: chart config: %w", ref, err)
+	}
+	return &Artifact{Digest: desc.Digest.String(), KeyID: keyID, Version: version}, nil
+}
+
+// chartVersion reads the version from the chart configuration blob config.
+func (c *Client) chartVersion(ctx context.Context, repo name.Repository, config v1.Hash) (string, error) {
+	data, err := c.readConfig(ctx, repo, config)
+	if err != nil {
+		return "", err
+	}
+	var chart struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(data, &chart); err != nil {
+		return "", err
+	}
+	return chart.Version, nil
 }
 
 // verify returns the id of a key that signed d.

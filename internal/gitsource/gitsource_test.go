@@ -53,8 +53,12 @@ func TestResolve(t *testing.T) {
 			t.Errorf("%s: got %+v, want %+v", tc.ref, rev, want)
 		}
 	}
-	if _, err := Resolve(ctx, dir, "no-such-ref"); err == nil || !strings.Contains(err.Error(), "no-such-ref") {
+	if _, err := Resolve(ctx, dir, "no-such-ref"); err == nil || !strings.Contains(err.Error(), `ref "no-such-ref" does not name a commit`) {
 		t.Errorf("unknown ref: %v", err)
+	}
+	_, err := Resolve(ctx, t.TempDir(), "v1.2.3")
+	if err == nil || !strings.Contains(err.Error(), "v1.2.3") || strings.Contains(err.Error(), "does not name a commit") {
+		t.Errorf("not a repository: %v", err)
 	}
 }
 

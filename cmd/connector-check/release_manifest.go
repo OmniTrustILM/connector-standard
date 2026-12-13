@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/OmniTrustILM/connector-standard/internal/catalog"
-	"github.com/OmniTrustILM/connector-standard/internal/descriptor"
 	"github.com/OmniTrustILM/connector-standard/internal/gitsource"
 	"github.com/OmniTrustILM/connector-standard/internal/registry"
 	"github.com/OmniTrustILM/connector-standard/internal/release"
@@ -89,9 +88,6 @@ func runReleaseManifest(ctx context.Context, args []string, stdout, stderr io.Wr
 	raw, err := readDescriptor(opts.Dir)
 	if err != nil {
 		return fail(stderr, "%v", err)
-	}
-	if raw == nil {
-		return fail(stderr, "commit %s has no %s", opts.Source.Commit, descriptor.FileName)
 	}
 	findings, err := runRulesOn(ctx, &rules.Context{Dir: opts.Dir, Raw: raw}, rules.Latest, true)
 	if err != nil {

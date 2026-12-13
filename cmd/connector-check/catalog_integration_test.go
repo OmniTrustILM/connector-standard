@@ -25,6 +25,9 @@ func cosign(t *testing.T, dir string, args ...string) {
 
 func TestCatalogVerifiesCosignBundles(t *testing.T) {
 	if _, err := exec.LookPath("cosign"); err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("cosign is not installed")
+		}
 		t.Skip("cosign is not installed")
 	}
 	keys := t.TempDir()

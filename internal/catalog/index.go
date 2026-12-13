@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/Masterminds/semver/v3"
+	"github.com/OmniTrustILM/connector-standard/internal/gitsource"
 	"github.com/OmniTrustILM/connector-standard/internal/schemacheck"
 )
 
@@ -140,8 +141,22 @@ func BuildIndex(dir string, base []byte) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	defer root.Close()
+	existing, err := readRegular(root, IndexFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, false, fmt.Errorf("%s: %w", IndexFile, err)
+	}
+	if base == nil {
+		base = existing
+	}
+	previous, err := previousIndex(base)
+	if err != nil {
+		return nil, false, err
+	}
 	b := &indexBuilder{root: root, publishers: map[string]*Publisher{}, signers: map[string][]string{}, products: map[[2]string]*product{}}
 	b.catalog, _ = loadRecord(&b.p, root, "catalog.yaml", ValidateCatalog, ParseCatalog)
+	if b.catalog != nil && previous != nil && b.catalog.Visibility != previous.Visibility {
+		b.p.add("catalog.yaml", "visibility %s differs from %s in the base index", b.catalog.Visibility, previous.Visibility)
+	}
 	index := &Index{APIVersion: apiVersion, Kind: "CatalogIndex", Serial: 1}
 	index.Keys = b.keys()
 	index.Publishers = b.readPublishers()
@@ -152,7 +167,41 @@ func BuildIndex(dir string, base []byte) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	index.Catalog, index.Visibility = b.catalog.Name, b.catalog.Visibility
-	return b.serialize(index, base)
+	return serialize(index, previous, base, existing)
+}
+
+// previousIndex validates and decodes base, the previous index; a nil base
+// has none.
+func previousIndex(base []byte) (*Index, error) {
+	if base == nil {
+		return nil, nil
+	}
+	const name = "base " + IndexFile
+	violations, err := ValidateIndex(base)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	var p problems
+	for _, v := range violations {
+		p.add(name, "%s: %s", v.Path, v.Message)
+	}
+	if err := p.err(); err != nil {
+		return nil, err
+	}
+	previous, err := ParseIndex(base)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	return previous, nil
+}
+
+// canonicalRepository returns the repository URL as release-manifest records
+// it, or raw when it is not a repository URL.
+func canonicalRepository(raw string) string {
+	if u, err := gitsource.RepositoryURL(raw); err == nil {
+		return u
+	}
+	return raw
 }
 
 func (b *indexBuilder) keys() []IndexKey {
@@ -263,7 +312,7 @@ func (b *indexBuilder) readConsent() {
 		return
 	}
 	for _, e := range list.Entries {
-		b.consent[e.Repository] = true
+		b.consent[canonicalRepository(e.Repository)] = true
 	}
 }
 
@@ -324,14 +373,16 @@ func (b *indexBuilder) readRelease(rel, publisher, id, version string) {
 		return
 	}
 	record := b.publishers[publisher]
+	repository := canonicalRepository(m.Source.Repository)
+	listed := func(r string) bool { return canonicalRepository(r) == repository }
 	switch {
 	case record == nil:
 		b.p.add(rel, "publisher %s has no record in %s/", publisher, publishersDir)
 		return
-	case !slices.Contains(record.Repositories, m.Source.Repository):
+	case !slices.ContainsFunc(record.Repositories, listed):
 		b.p.add(rel, "repository %s is not listed for publisher %s", m.Source.Repository, publisher)
 		return
-	case b.consent != nil && m.Source.Visibility != "public" && !b.consent[m.Source.Repository]:
+	case b.consent != nil && m.Source.Visibility != "public" && !b.consent[repository]:
 		b.p.add(rel, "repository %s is %s and has no entry in consent.yaml", m.Source.Repository, m.Source.Visibility)
 		return
 	}
@@ -428,19 +479,12 @@ func affects(a *Advisory, version *semver.Version) bool {
 	return c.Check(version)
 }
 
-// serialize encodes index with the serial of base, or the next serial when the
-// rest of the content differs from it; a nil base is the index.json in the
-// catalog. The result is validated, and reported changed when it differs from
-// that index.json.
-func (b *indexBuilder) serialize(index *Index, base []byte) ([]byte, bool, error) {
-	existing, err := readRegular(b.root, IndexFile)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, false, fmt.Errorf("%s: %w", IndexFile, err)
-	}
-	if base == nil {
-		base = existing
-	}
-	out, err := encodeAfter(index, base)
+// serialize encodes index with the serial of previous, decoded from base, or
+// the next serial when the rest of the content differs from it. The result is
+// validated, and reported changed when it differs from existing, the
+// index.json in the catalog.
+func serialize(index, previous *Index, base, existing []byte) ([]byte, bool, error) {
+	out, err := encodeAfter(index, previous, base)
 	if err != nil {
 		return nil, false, err
 	}
@@ -461,14 +505,11 @@ func (b *indexBuilder) serialize(index *Index, base []byte) ([]byte, bool, error
 	return out, !bytes.Equal(out, existing), nil
 }
 
-// encodeAfter encodes index as the successor of base, which may be nil.
-func encodeAfter(index *Index, base []byte) ([]byte, error) {
-	if base == nil {
+// encodeAfter encodes index as the successor of previous, decoded from base;
+// previous may be nil.
+func encodeAfter(index, previous *Index, base []byte) ([]byte, error) {
+	if previous == nil {
 		return encodeIndex(index)
-	}
-	previous, err := ParseIndex(base)
-	if err != nil {
-		return nil, err
 	}
 	if err := immutable(previous, index); err != nil {
 		return nil, err

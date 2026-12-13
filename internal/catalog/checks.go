@@ -81,6 +81,7 @@ func checkReleaseManifest(m *ReleaseManifest) []Violation {
 	out = checkArchitectures(out, m.Artifacts, spec.Compatibility.Architectures)
 	out = checkRanges(out, spec.Compatibility, "descriptor", "spec", "compatibility")
 	out = checkArtifactSignatures(out, m)
+	out = checkEmbeddedContent(out, m, spec.Deployment)
 	if metadata, _ := m.Descriptor["metadata"].(map[string]any); metadata != nil && metadata["id"] != m.ID {
 		out = append(out, Violation{Path: "/descriptor/metadata/id", Message: fmt.Sprintf("is not the manifest id %s", m.ID)})
 	}
@@ -103,6 +104,20 @@ func checkReleaseManifest(m *ReleaseManifest) []Violation {
 			if err := rules.CheckIconData(m.Icon.MediaType, decoded); err != nil {
 				out = append(out, Violation{Path: iconDataPath, Message: err.Error()})
 			}
+		}
+	}
+	return out
+}
+
+// checkEmbeddedContent applies DESC-004 to the deployment d of the embedded
+// descriptor and DEPLOY-002 to the embedded operator manifest.
+func checkEmbeddedContent(out []Violation, m *ReleaseManifest, d descriptor.Deployment) []Violation {
+	for _, f := range rules.SecretBindingFindings(&descriptor.Descriptor{Spec: descriptor.Spec{Deployment: d}}) {
+		out = append(out, Violation{Path: "/descriptor" + f.Path, Message: f.Message})
+	}
+	if om := m.Artifacts.OperatorManifest; om != nil && d.Kubernetes != nil {
+		for _, f := range rules.OperatorManifestFindings([]byte(om.Content), d.Kubernetes) {
+			out = append(out, Violation{Path: "/artifacts/operatorManifest/content", Message: f.Message})
 		}
 	}
 	return out
@@ -243,10 +258,7 @@ func checkArchitectures(out []Violation, a Artifacts, archs []string) []Violatio
 
 type spec struct {
 	Compatibility descriptor.Compatibility `yaml:"compatibility"`
-	Deployment    struct {
-		Kubernetes *descriptor.Kubernetes `yaml:"kubernetes"`
-		External   *descriptor.External   `yaml:"external"`
-	} `yaml:"deployment"`
+	Deployment    descriptor.Deployment    `yaml:"deployment"`
 }
 
 // declaredSpec returns the spec of a descriptor, empty when it has none.
@@ -264,7 +276,7 @@ func declaredSpec(d map[string]any) spec {
 func checkAdvisory(a *Advisory) []Violation {
 	var out []Violation
 	if a.Affects != "" {
-		if err := compat.ParseAffectedRange(a.Affects); err != nil {
+		if err := compat.CheckAffectedRange(a.Affects); err != nil {
 			out = append(out, Violation{Path: "/affects", Message: err.Error()})
 		}
 	}
@@ -281,7 +293,7 @@ func checkRanges(out []Violation, c descriptor.Compatibility, at ...string) []Vi
 		if r.expr == "" {
 			continue
 		}
-		if err := compat.ParseRange(r.expr); err != nil {
+		if err := compat.CheckRange(r.expr); err != nil {
 			out = append(out, Violation{Path: schemacheck.Pointer(append(at, r.field)...), Message: err.Error()})
 		}
 	}
@@ -332,9 +344,16 @@ func checkIndex(index *Index) []Violation {
 	return out
 }
 
+// checkValidity also requires validUntil, when set, to be after validFrom: a
+// key valid until its start is valid at no instant.
 func checkValidity(out []Violation, from, until string, revoked *Revocation, at ...string) []Violation {
 	out = checkTime(out, from, append(at, "validFrom")...)
 	out = checkTime(out, until, append(at, "validUntil")...)
+	start, errFrom := time.Parse(time.RFC3339, from)
+	end, errUntil := time.Parse(time.RFC3339, until)
+	if errFrom == nil && errUntil == nil && !end.After(start) {
+		out = append(out, Violation{Path: schemacheck.Pointer(append(at, "validUntil")...), Message: fmt.Sprintf("%s is not after validFrom %s", until, from)})
+	}
 	if revoked != nil {
 		out = checkTime(out, revoked.Date, append(at, "revoked", "date")...)
 	}

@@ -23,6 +23,10 @@ jobs:
         with:
           version: v4.3.3
 
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.5
+
       - name: govulncheck
         # Pinned by the tool directive in go.mod and verified by go.sum.
         run: go tool govulncheck ./...

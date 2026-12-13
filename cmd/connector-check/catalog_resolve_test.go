@@ -196,6 +196,15 @@ func TestCatalogResolveRefusesOtherPlatforms(t *testing.T) {
 	}
 }
 
+func TestCatalogResolveRefusesAnotherChartVersion(t *testing.T) {
+	f := newResolveFixture(t)
+	rel := f.writeRelease(t, f.key, func(a *catalog.Artifacts) { a.Chart.Version = "1.2.1" })
+	code, _, errOut := runCmd(t, "catalog", "resolve", f.dir)
+	if code != exitFindings || !strings.Contains(errOut, rel+": /artifacts/chart/version: the chart's version is 1.2.0") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+}
+
 func TestCatalogResolveComparesArmVariants(t *testing.T) {
 	f := newResolveFixture(t)
 	repo := "example/arm-connector"

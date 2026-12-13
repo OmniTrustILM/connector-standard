@@ -165,7 +165,7 @@ spec:
       docs: deployment.md
 ```
 
-The machine-readable definition is `schema/connector.v1.schema.json`; DESC-001 validates against it. Required fields and blocks are marked below. Beyond the schema, DESC-002 to DESC-006 check version ranges, the successor of a deprecated connector, secret bindings, the icon and sizing; PROJ-001 and PROJ-002 compare the descriptor with a running connector when you pass `--url`.
+The machine-readable definition is `schema/connector.v1.schema.json`; DESC-001 validates against it. Required fields and blocks are marked below. Beyond the schema, DESC-002 to DESC-007 check version ranges, the successor of a deprecated connector, secret bindings, the icon and sizing; PROJ-001 and PROJ-002 compare the descriptor with a running connector when you pass `--url`.
 
 ### Format rules
 

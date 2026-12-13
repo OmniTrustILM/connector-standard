@@ -76,7 +76,17 @@ func checkOperatorManifest(ctx *Context) []Finding {
 	if k == nil || k.Operator.Manifest == "" {
 		return nil
 	}
-	containers, err := operatorContainers(ctx, k)
+	raw, err := readOperatorManifest(ctx, k)
+	if err != nil {
+		return []Finding{errorAt(ruleDeploy002, kubernetesPath+"/operator/manifest", "%v", err)}
+	}
+	return OperatorManifestFindings(raw, k)
+}
+
+// OperatorManifestFindings applies DEPLOY-002 to the operator manifest raw of
+// the Kubernetes deployment k.
+func OperatorManifestFindings(raw []byte, k *descriptor.Kubernetes) []Finding {
+	containers, err := deploy.FromConnectorManifest(raw)
 	if err != nil {
 		return []Finding{errorAt(ruleDeploy002, kubernetesPath+"/operator/manifest", "%v", err)}
 	}
@@ -131,6 +141,14 @@ func chartConnectorContainer(containers []deploy.Container, d *descriptor.Descri
 }
 
 func operatorContainers(ctx *Context, k *descriptor.Kubernetes) ([]deploy.Container, error) {
+	raw, err := readOperatorManifest(ctx, k)
+	if err != nil {
+		return nil, err
+	}
+	return deploy.FromConnectorManifest(raw)
+}
+
+func readOperatorManifest(ctx *Context, k *descriptor.Kubernetes) ([]byte, error) {
 	path, err := resolveInside(ctx.Dir, k.Operator.Manifest)
 	if err != nil {
 		return nil, fmt.Errorf("operator manifest: %w", err)
@@ -139,7 +157,7 @@ func operatorContainers(ctx *Context, k *descriptor.Kubernetes) ([]deploy.Contai
 	if err != nil {
 		return nil, fmt.Errorf("operator manifest: %w", err)
 	}
-	return deploy.FromConnectorManifest(raw)
+	return raw, nil
 }
 
 // checkDeployResources compares requests and limits only where both the chart

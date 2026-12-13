@@ -62,16 +62,23 @@ func Clone(ctx context.Context, source, dir string) error {
 // Resolve returns the commit ref names in repo, the tag when ref is a tag, and
 // the commit time.
 func Resolve(ctx context.Context, repo, ref string) (Revision, error) {
-	out, err := git(ctx, repo, "rev-parse", "--verify", quiet, endOfOptions, ref+"^{commit}")
+	commit, found, err := verifyCommit(ctx, repo, ref)
 	if err != nil {
+		return Revision{}, fmt.Errorf("resolve ref %q: %w", ref, err)
+	}
+	if !found {
 		return Revision{}, fmt.Errorf("ref %q does not name a commit", ref)
 	}
-	rev := Revision{Commit: strings.TrimSpace(string(out))}
+	rev := Revision{Commit: commit}
 	tag := strings.TrimPrefix(ref, "refs/tags/")
-	if _, err := git(ctx, repo, "rev-parse", "--verify", quiet, endOfOptions, "refs/tags/"+tag+"^{commit}"); err == nil {
+	_, isTag, err := verifyCommit(ctx, repo, "refs/tags/"+tag)
+	if err != nil {
+		return Revision{}, fmt.Errorf("resolve ref %q: %w", ref, err)
+	}
+	if isTag {
 		rev.Tag = tag
 	}
-	out, err = git(ctx, repo, "cat-file", "commit", rev.Commit)
+	out, err := git(ctx, repo, "cat-file", "commit", rev.Commit)
 	if err != nil {
 		return Revision{}, err
 	}
@@ -79,6 +86,20 @@ func Resolve(ctx context.Context, repo, ref string) (Revision, error) {
 		return Revision{}, fmt.Errorf("commit time of %s: %w", rev.Commit, err)
 	}
 	return rev, nil
+}
+
+// verifyCommit returns the commit name names in repo. found is false when git
+// reports, with exit status 1, that name does not name a commit.
+func verifyCommit(ctx context.Context, repo, name string) (commit string, found bool, err error) {
+	out, err := git(ctx, repo, "rev-parse", "--verify", quiet, endOfOptions, name+"^{commit}")
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return strings.TrimSpace(string(out)), true, nil
 }
 
 // commitTime returns the committer time of a raw commit object in RFC 3339, in UTC.

@@ -37,6 +37,32 @@ func TestDESC002BadRange(t *testing.T) {
 	}
 }
 
+func TestDESC002ChecksSyntaxOnly(t *testing.T) {
+	ctx := load(t, "example-authority-connector")
+	ctx.Descriptor.Spec.Compatibility.Platform = ">=2.0.0 <1.0.0"
+	if got := check(t, "DESC-002", ctx); len(got) != 0 {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestDESC007UnsatisfiableOrLongRange(t *testing.T) {
+	ctx := load(t, "example-authority-connector")
+	if got := check(t, ruleDesc007, ctx); len(got) != 0 {
+		t.Fatalf("valid ranges flagged: %v", got)
+	}
+	ctx.Descriptor.Spec.Compatibility.Platform = ">=2.0.0 <1.0.0"
+	ctx.Descriptor.Spec.Compatibility.Operator = strings.Repeat(">=1.0.0 ", 33)
+	ctx.Descriptor.Spec.Compatibility.Kubernetes = "latest"
+	got := check(t, ruleDesc007, ctx)
+	if len(got) != 2 || got[0].Path != "/spec/compatibility/platform" || got[1].Path != "/spec/compatibility/operator" || got[0].Severity != Error {
+		t.Errorf("got %v", got)
+	}
+	ctx.Descriptor = nil
+	if got := check(t, ruleDesc007, ctx); len(got) != 0 {
+		t.Errorf("nil descriptor produced %v", got)
+	}
+}
+
 func TestDESC003DeprecatedWithoutSuccessorWarns(t *testing.T) {
 	ctx := load(t, "example-authority-connector")
 	ctx.Descriptor.Metadata.Lifecycle = "deprecated"
