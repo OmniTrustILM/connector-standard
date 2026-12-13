@@ -10,7 +10,6 @@ import (
 	"crypto/elliptic"
 	"crypto/sha256"
 	_ "crypto/sha512" // registers SHA-384 and SHA-512 for P-384 and P-521 signatures
-	"crypto/x509"
 	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
@@ -70,12 +69,11 @@ func ParseKey(pemData []byte) (Key, error) {
 	if err != nil {
 		return Key{}, err
 	}
-	der, err := x509.MarshalPKIXPublicKey(pub)
+	id, err := catalog.KeyFingerprint(pub)
 	if err != nil {
 		return Key{}, err
 	}
-	sum := sha256.Sum256(der)
-	return Key{ID: "sha256:" + hex.EncodeToString(sum[:]), pub: pub}, nil
+	return Key{ID: id, pub: pub}, nil
 }
 
 // Client reads a registry with the credentials of the Docker configuration.
