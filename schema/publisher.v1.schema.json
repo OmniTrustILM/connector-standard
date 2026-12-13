@@ -20,6 +20,28 @@
       "minItems": 1,
       "items": { "type": "string", "pattern": "-----BEGIN PUBLIC KEY-----" }
     },
+    "retiredRepositories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["repository", "retired"],
+        "properties": {
+          "repository": { "$ref": "catalog-common.v1.schema.json#/$defs/httpsURL" },
+          "retired": { "$ref": "catalog-common.v1.schema.json#/$defs/time" }
+        }
+      }
+    },
+    "retiredKeys": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "retired"],
+        "properties": {
+          "id": { "$ref": "catalog-common.v1.schema.json#/$defs/digest" },
+          "retired": { "$ref": "catalog-common.v1.schema.json#/$defs/time" }
+        }
+      }
+    },
     "support": { "$ref": "catalog-common.v1.schema.json#/$defs/support" },
     "agreement": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },
     "approvedBy": { "$ref": "catalog-common.v1.schema.json#/$defs/text" },

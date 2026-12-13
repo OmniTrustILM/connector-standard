@@ -128,6 +128,8 @@ type indexBuilder struct {
 	signers    map[string][]string
 	consent    map[string]bool
 	products   map[[2]string]*product
+	// based holds the SHA-256 of every release of the previous index by path.
+	based map[string]string
 }
 
 // BuildIndex reads the catalog in dir and returns the index it describes and
@@ -156,6 +158,9 @@ func BuildIndex(dir string, base []byte) ([]byte, bool, error) {
 	b.catalog, _ = loadRecord(&b.p, root, "catalog.yaml", ValidateCatalog, ParseCatalog)
 	if b.catalog != nil && previous != nil && b.catalog.Visibility != previous.Visibility {
 		b.p.add("catalog.yaml", "visibility %s differs from %s in the base index", b.catalog.Visibility, previous.Visibility)
+	}
+	if previous != nil {
+		b.based, _ = entriesByPath(previous)
 	}
 	index := &Index{APIVersion: apiVersion, Kind: "CatalogIndex", Serial: 1}
 	index.Keys = b.keys()
@@ -202,6 +207,13 @@ func canonicalRepository(raw string) string {
 		return u
 	}
 	return raw
+}
+
+// sameRepository reports whether a repository URL names the same repository
+// as raw.
+func sameRepository(raw string) func(string) bool {
+	repository := canonicalRepository(raw)
+	return func(r string) bool { return canonicalRepository(r) == repository }
 }
 
 func (b *indexBuilder) keys() []IndexKey {
@@ -373,33 +385,54 @@ func (b *indexBuilder) readRelease(rel, publisher, id, version string) {
 		return
 	}
 	record := b.publishers[publisher]
-	repository := canonicalRepository(m.Source.Repository)
-	listed := func(r string) bool { return canonicalRepository(r) == repository }
 	switch {
 	case record == nil:
 		b.p.add(rel, "publisher %s has no record in %s/", publisher, publishersDir)
 		return
-	case !slices.ContainsFunc(record.Repositories, listed):
-		b.p.add(rel, "repository %s is not listed for publisher %s", m.Source.Repository, publisher)
+	case !b.fromPublisherRepository(rel, m, record):
 		return
-	case b.consent != nil && m.Source.Visibility != "public" && !b.consent[repository]:
+	case b.consent != nil && m.Source.Visibility != "public" && !b.consent[canonicalRepository(m.Source.Repository)]:
 		b.p.add(rel, "repository %s is %s and has no entry in consent.yaml", m.Source.Repository, m.Source.Visibility)
 		return
-	}
-	if !b.signedByPublisher(rel, m) {
+	case !b.signedByPublisher(rel, m, record):
 		return
 	}
 	p := b.product(publisher, id)
 	p.releases = append(p.releases, release{manifest: m, version: semver.MustParse(version), entry: IndexRelease{Version: version, Path: rel, SHA256: sum}})
 }
 
+func (b *indexBuilder) listedBefore(rel string) bool {
+	_, ok := b.based[rel]
+	return ok
+}
+
+// fromPublisherRepository reports whether the source repository of m is one
+// of its publisher's record, or a retired one for a release the previous index
+// lists, adding a problem when it is not.
+func (b *indexBuilder) fromPublisherRepository(rel string, m *ReleaseManifest, record *Publisher) bool {
+	listed := sameRepository(m.Source.Repository)
+	retired := func(r RetiredRepository) bool { return listed(r.Repository) }
+	switch {
+	case slices.ContainsFunc(record.Repositories, listed):
+		return true
+	case !slices.ContainsFunc(record.RetiredRepositories, retired):
+		b.p.add(rel, "repository %s is not listed for publisher %s", m.Source.Repository, m.Publisher)
+	case !b.listedBefore(rel):
+		b.p.add(rel, "repository %s is retired for publisher %s", m.Source.Repository, m.Publisher)
+	default:
+		return true
+	}
+	return false
+}
+
 // signedByPublisher reports whether every signature of m is by a key of its
-// publisher's record, adding a problem for each that is not.
-func (b *indexBuilder) signedByPublisher(rel string, m *ReleaseManifest) bool {
+// publisher's record, or by a retired one for a release the previous index
+// lists, adding a problem for each that is not.
+func (b *indexBuilder) signedByPublisher(rel string, m *ReleaseManifest, record *Publisher) bool {
 	ok := true
 	check := func(keyID string, at ...string) {
-		if !slices.Contains(b.signers[m.Publisher], keyID) {
-			b.p.add(rel, "%s: %s is not a key of publisher %s", schemacheck.Pointer(at...), keyID, m.Publisher)
+		if reason := b.signerProblem(rel, keyID, record); reason != "" {
+			b.p.add(rel, "%s: %s %s publisher %s", schemacheck.Pointer(at...), keyID, reason, m.Publisher)
 			ok = false
 		}
 	}
@@ -413,6 +446,21 @@ func (b *indexBuilder) signedByPublisher(rel string, m *ReleaseManifest) bool {
 		check(s.KeyID, "signatures", "companionImages", strconv.Itoa(i), "keyId")
 	}
 	return ok
+}
+
+// signerProblem returns why keyID may not sign the release rel of record, or
+// "" when it may.
+func (b *indexBuilder) signerProblem(rel, keyID string, record *Publisher) string {
+	retired := func(k RetiredKey) bool { return k.ID == keyID }
+	switch {
+	case slices.Contains(b.signers[record.Publisher], keyID):
+		return ""
+	case !slices.ContainsFunc(record.RetiredKeys, retired):
+		return "is not a key of"
+	case !b.listedBefore(rel):
+		return "is a retired key of"
+	}
+	return ""
 }
 
 func (b *indexBuilder) readAdvisory(rel, publisher, id, number string) {

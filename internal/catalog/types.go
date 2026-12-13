@@ -147,10 +147,26 @@ type Publisher struct {
 	Name         string   `yaml:"name" json:"name"`
 	Repositories []string `yaml:"repositories" json:"repositories"`
 	Keys         []string `yaml:"keys" json:"keys"`
-	Support      string   `yaml:"support" json:"support"`
-	Agreement    string   `yaml:"agreement,omitempty" json:"agreement,omitempty"`
-	ApprovedBy   string   `yaml:"approvedBy" json:"approvedBy"`
-	Approved     string   `yaml:"approved" json:"approved"`
+	// RetiredRepositories and RetiredKeys may source and sign only releases
+	// the previous index already lists.
+	RetiredRepositories []RetiredRepository `yaml:"retiredRepositories,omitempty" json:"retiredRepositories,omitempty"`
+	RetiredKeys         []RetiredKey        `yaml:"retiredKeys,omitempty" json:"retiredKeys,omitempty"`
+	Support             string              `yaml:"support" json:"support"`
+	Agreement           string              `yaml:"agreement,omitempty" json:"agreement,omitempty"`
+	ApprovedBy          string              `yaml:"approvedBy" json:"approvedBy"`
+	Approved            string              `yaml:"approved" json:"approved"`
+}
+
+// RetiredRepository is a source repository a publisher no longer releases from.
+type RetiredRepository struct {
+	Repository string `yaml:"repository" json:"repository"`
+	Retired    string `yaml:"retired" json:"retired"`
+}
+
+// RetiredKey is the id of a key a publisher no longer signs with.
+type RetiredKey struct {
+	ID      string `yaml:"id" json:"id"`
+	Retired string `yaml:"retired" json:"retired"`
 }
 
 // Catalog is catalog.yaml.

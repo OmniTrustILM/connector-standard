@@ -48,7 +48,7 @@ func runCatalogResolve(ctx context.Context, args []string, stdout, stderr io.Wri
 		if listed[rel] {
 			continue
 		}
-		problems = append(problems, resolveRelease(ctx, root, rel)...)
+		problems = append(problems, resolveRelease(ctx, root, rel, stderr)...)
 		resolved++
 	}
 	if len(problems) > 0 {
@@ -107,8 +107,9 @@ func baseReleases(file string) (map[string]bool, error) {
 
 // resolveRelease checks that every image and chart the manifest rel lists is
 // in the registry at its digest, signed by a key of the publisher's record
-// whose id the manifest records.
-func resolveRelease(ctx context.Context, root *os.Root, rel string) []error {
+// whose id the manifest records. An artifact signed by a retired key of the
+// record is skipped with a note to stderr.
+func resolveRelease(ctx context.Context, root *os.Root, rel string, stderr io.Writer) []error {
 	raw, err := fs.ReadFile(root.FS(), rel)
 	if err != nil {
 		return []error{fmt.Errorf("%s: %w", rel, err)}
@@ -117,11 +118,11 @@ func resolveRelease(ctx context.Context, root *os.Root, rel string) []error {
 	if err != nil {
 		return []error{fmt.Errorf("%s: %w", rel, err)}
 	}
-	keys, err := publisherKeys(root, m.Publisher)
+	keys, retired, err := publisherKeys(root, m.Publisher)
 	if err != nil {
 		return []error{fmt.Errorf("%s: %w", rel, err)}
 	}
-	r := &resolver{keys: keys, rel: rel}
+	r := &resolver{keys: keys, retired: retired, rel: rel, stderr: stderr}
 	if img := m.Artifacts.Image; img != nil {
 		r.image(ctx, "/artifacts/image", "/signatures/image/keyId", *img, keyID(m.Signatures.Image))
 	}
@@ -147,31 +148,38 @@ func keyID(s *catalog.Signature) string {
 	return s.KeyID
 }
 
-// publisherKeys reads the keys of publishers/<publisher>.yaml in root.
-func publisherKeys(root *os.Root, publisher string) ([]registry.Key, error) {
+// publisherKeys reads the keys and the ids of the retired keys of
+// publishers/<publisher>.yaml in root.
+func publisherKeys(root *os.Root, publisher string) ([]registry.Key, map[string]bool, error) {
 	rel := path.Join("publishers", publisher+".yaml")
 	raw, err := fs.ReadFile(root.FS(), rel)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	record, err := catalog.ParsePublisher(raw)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", rel, err)
+		return nil, nil, fmt.Errorf("%s: %w", rel, err)
 	}
 	keys := make([]registry.Key, 0, len(record.Keys))
 	for i, pem := range record.Keys {
 		k, err := registry.ParseKey([]byte(pem))
 		if err != nil {
-			return nil, fmt.Errorf("%s: /keys/%d: %w", rel, i, err)
+			return nil, nil, fmt.Errorf("%s: /keys/%d: %w", rel, i, err)
 		}
 		keys = append(keys, k)
 	}
-	return keys, nil
+	retired := make(map[string]bool, len(record.RetiredKeys))
+	for _, k := range record.RetiredKeys {
+		retired[k.ID] = true
+	}
+	return keys, retired, nil
 }
 
 type resolver struct {
 	keys     []registry.Key
+	retired  map[string]bool
 	rel      string
+	stderr   io.Writer
 	problems []error
 }
 
@@ -180,8 +188,13 @@ func (r *resolver) add(at, format string, a ...any) {
 }
 
 // client returns a registry client that verifies with the publisher's key
-// whose id the manifest records, nil when the publisher has no such key.
+// whose id the manifest records, nil when the publisher has no such key or
+// has retired it.
 func (r *resolver) client(keyAt, recorded string) *registry.Client {
+	if r.retired[recorded] {
+		fmt.Fprintf(r.stderr, "connector-check: %s: %s: retired key %s, not verified\n", r.rel, keyAt, recorded)
+		return nil
+	}
 	i := slices.IndexFunc(r.keys, func(k registry.Key) bool { return k.ID == recorded })
 	if i < 0 {
 		r.add(keyAt, "%q is not a key of the publisher", recorded)

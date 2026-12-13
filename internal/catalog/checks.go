@@ -302,9 +302,28 @@ func checkRanges(out []Violation, c descriptor.Compatibility, at ...string) []Vi
 
 func checkPublisher(p *Publisher) []Violation {
 	out := checkTime(nil, p.Approved, "approved")
+	var current []string
 	for i, key := range p.Keys {
-		if _, err := ParsePublicKey([]byte(key)); err != nil {
+		id, err := fingerprintPEM([]byte(key))
+		if err != nil {
 			out = append(out, Violation{Path: schemacheck.Pointer("keys", strconv.Itoa(i)), Message: err.Error()})
+		}
+		current = append(current, id)
+	}
+	for i, k := range p.RetiredKeys {
+		out = checkTime(out, k.Retired, "retiredKeys", strconv.Itoa(i), "retired")
+		if slices.Contains(current, k.ID) {
+			out = append(out, Violation{Path: schemacheck.Pointer("retiredKeys", strconv.Itoa(i), "id"), Message: fmt.Sprintf("key %s is both current and retired", k.ID)})
+		}
+	}
+	return checkRetiredRepositories(out, p)
+}
+
+func checkRetiredRepositories(out []Violation, p *Publisher) []Violation {
+	for i, r := range p.RetiredRepositories {
+		out = checkTime(out, r.Retired, "retiredRepositories", strconv.Itoa(i), "retired")
+		if slices.ContainsFunc(p.Repositories, sameRepository(r.Repository)) {
+			out = append(out, Violation{Path: schemacheck.Pointer("retiredRepositories", strconv.Itoa(i), "repository"), Message: fmt.Sprintf("repository %s is both current and retired", r.Repository)})
 		}
 	}
 	return out

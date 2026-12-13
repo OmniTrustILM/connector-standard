@@ -154,6 +154,7 @@ approved: "2026-11-01T00:00:00Z"
 - `publisher` is a lower-case DNS label. The catalog assigns it: the first-party publisher is `omnitrust`, and a maintainer picks the name for any other publisher.
 - `repositories` are https URLs on any Git host, without credentials (no `user@` or `user:password@`), a query or a fragment. A manifest whose `source.repository` is not listed for its publisher is refused.
 - `keys` are the PEM public keys (ECDSA) that sign the publisher's images and charts. `catalog index` refuses a manifest whose recorded key id is not one of them, and `catalog resolve` refuses one whose artifacts are not signed by one of them. A reader checks a signed external installer against these keys too.
+- `retiredKeys` and `retiredRepositories` (optional) list the key ids and repositories a publisher no longer uses, each with the time it was `retired`. A release the previous index already lists may name a retired key or repository; a new one may not. This lets a compromised key or an abandoned repository leave `keys` and `repositories` without breaking the releases already published. A key or repository may not be both current and retired.
 - `support` is set by the catalog, not by the descriptor, and the index shows it for every product of the publisher:
   - `official`: built and supported by OmniTrustILM.
   - `partner`: built by a partner under an agreement. `agreement` names it, and is required.
@@ -249,10 +250,10 @@ The previous index is `--base`, or the `index.json` in `<dir>` without it. The s
 - a record that does not validate, named with its path and the JSON pointer of the problem;
 - a file under `products/` in the wrong place, or whose `publisher`, `id`, `version` or `number` does not match its path;
 - a signature bundle under `products/` or `publishers/` whose file is missing, is not a regular file, or is itself a signature bundle;
-- a manifest whose publisher has no record, or whose `source.repository` is not in that record;
+- a manifest whose publisher has no record, or whose `source.repository` is not in that record, or is retired there and the previous index does not list the release;
 - in the public catalog, a manifest from a non-public repository that `consent.yaml` does not list. Repository URLs are compared without a trailing `/` or `.git`, as `release-manifest` records them;
 - a manifest whose image or companion image `platforms` lack `linux/<arch>` for an architecture in the descriptor's `spec.compatibility.architectures`;
-- a manifest whose recorded signature key id is not a key of its publisher's record. `catalog index` does not read the registry, so this does not show who signed the artifacts; `catalog resolve` does;
+- a manifest whose recorded signature key id is not a key of its publisher's record, or is a retired key there and the previous index does not list the release. `catalog index` does not read the registry, so this does not show who signed the artifacts; `catalog resolve` does;
 - the same catalog key under two ids;
 - a previous index that does not validate;
 - against the previous index: a `catalog.yaml` visibility other than the index's, a release that changed or was removed, and an advisory that was removed, has a lower revision, or changed without a new revision;
@@ -262,6 +263,8 @@ The previous index is `--base`, or the `index.json` in `<dir>` without it. The s
 
 - the image and every companion image resolve at their index digest, their platforms are the manifest's `platforms` (os, arch, variant and digest) as the registry reports them, and their cosign signature (an OCI referrer) verifies with the publisher's key whose id the manifest records in `signatures`;
 - the chart resolves at `artifacts.chart.ref` and `digest`, is a Helm chart whose configuration records `artifacts.chart.version` as its version, and its signature verifies the same way.
+
+An artifact whose recorded key is in the publisher's `retiredKeys` is not verified: `catalog resolve` notes it on stderr and does not count it as a problem.
 
 It reads registry credentials from the Docker configuration. Exit codes: 0 passes, 1 a release is refused (every problem listed as `path: reason`), 2 usage error or unreadable catalog or base index. The catalog's CI runs `catalog resolve --base <index.json of the base branch>` on every pull request.
 

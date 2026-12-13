@@ -332,6 +332,21 @@ func TestCatalogResolveRefusesARecordedKeyThePublisherLacks(t *testing.T) {
 	}
 }
 
+func TestCatalogResolveSkipsArtifactsOfARetiredKey(t *testing.T) {
+	f := newResolveFixture(t)
+	rel := f.writeRelease(t, f.key, nil)
+	retired := "sha256:" + strings.Repeat("0", 64)
+	editYAML(t, filepath.Join(f.dir, rel), func(m map[string]any) {
+		m["signatures"].(map[string]any)["chart"] = map[string]any{"keyId": retired}
+	})
+	editYAML(t, filepath.Join(f.dir, "publishers", "example.yaml"), func(m map[string]any) {
+		m["retiredKeys"] = []any{map[string]any{"id": retired, "retired": "2026-06-01T00:00:00Z"}}
+	})
+	if code, out, errOut := runCmd(t, "catalog", "resolve", f.dir); code != exitOK || !strings.Contains(errOut, rel+": /signatures/chart/keyId: retired key") {
+		t.Errorf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+}
+
 func TestCatalogResolveRefusesAnUnreadableProduct(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads every directory")

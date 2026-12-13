@@ -399,3 +399,81 @@ func copyFile(t *testing.T, dir, from, to string) {
 	}
 	catalogtest.WriteFile(t, dir, to, string(raw))
 }
+
+// writePublisher writes the record of publisher example with keyPEM as its
+// key, repositories as its source repositories and retired appended as YAML.
+func writePublisher(t *testing.T, dir string, keyPEM []byte, repositories []string, retired string) {
+	t.Helper()
+	listed := ""
+	for _, r := range repositories {
+		listed += "  - " + r + "\n"
+	}
+	indented := "  - |\n    " + strings.ReplaceAll(strings.TrimSpace(string(keyPEM)), "\n", "\n    ") + "\n"
+	catalogtest.WriteFile(t, dir, "publishers/example.yaml", "apiVersion: catalog.otilm.com/v1\nkind: Publisher\npublisher: example\nname: Example Connectors\n"+
+		"repositories:\n"+listed+"keys:\n"+indented+retired+"support: official\napprovedBy: catalog-maintainer\napproved: \"2026-11-01T00:00:00Z\"\n")
+}
+
+func fingerprint(t *testing.T, keyPEM []byte) string {
+	t.Helper()
+	key, err := catalog.ParsePublicKey(keyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := catalog.KeyFingerprint(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestBuildIndexRetiredKeysAndRepositories(t *testing.T) {
+	dir := t.TempDir()
+	_, oldKey := registrytest.NewKey(t)
+	catalogtest.Write(t, dir, oldKey)
+	writeIndex(t, dir)
+	base, err := os.ReadFile(filepath.Join(dir, catalog.IndexFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldID := fingerprint(t, oldKey)
+	_, newKey := registrytest.NewKey(t)
+	discovery := catalogtest.Repository("example-discovery-connector")
+	authority := catalogtest.Repository("example-authority-connector")
+
+	writePublisher(t, dir, newKey, []string{discovery}, "")
+	if _, _, err := catalog.BuildIndex(dir, base); err == nil || !strings.Contains(err.Error(), oldID+" is not a key of publisher example") {
+		t.Fatalf("without retirement: %v", err)
+	}
+	retired := "retiredRepositories:\n  - repository: " + authority + ".git\n    retired: \"2026-12-01T00:00:00Z\"\n" +
+		"retiredKeys:\n  - id: " + oldID + "\n    retired: \"2026-12-01T00:00:00Z\"\n"
+	writePublisher(t, dir, newKey, []string{discovery}, retired)
+	if _, _, err := catalog.BuildIndex(dir, base); err != nil {
+		t.Fatalf("listed releases of a retired key and repository: %v", err)
+	}
+
+	cases := map[string]struct {
+		release catalogtest.Release
+		want    string
+	}{
+		"new release signed by a retired key": {
+			catalogtest.Release{ID: "example-discovery-connector", Version: "2.1.0", KeyID: oldID},
+			"releases/2.1.0.yaml: /signatures/image/keyId: " + oldID + " is a retired key of publisher example",
+		},
+		"new release from a retired repository": {
+			catalogtest.Release{ID: "example-authority-connector", Version: "1.2.0", KeyID: fingerprint(t, newKey)},
+			"releases/1.2.0.yaml: repository " + authority + " is retired for publisher example",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			edited := t.TempDir()
+			if err := os.CopyFS(edited, os.DirFS(dir)); err != nil {
+				t.Fatal(err)
+			}
+			catalogtest.WriteRelease(t, edited, tc.release)
+			if _, _, err := catalog.BuildIndex(edited, base); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
