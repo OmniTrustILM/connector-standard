@@ -160,6 +160,7 @@ func TestBuildRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.reg.PushChart(t, chart+":1.3.0")
+	f.reg.Sign(t, chart, f.reg.PushChartConfig(t, chart+":1.4.0", []byte(`{"apiVersion":"v2","name":"example-chart","version":"1.1.0"}`)), f.priv)
 	f.reg.Sign(t, appRepo, f.reg.PushIndex(t, appRepo+":amd64-only", "amd64"), f.priv)
 
 	for _, tc := range []struct {
@@ -172,6 +173,7 @@ func TestBuildRefusals(t *testing.T) {
 		{"missing architecture", func(o *Options) { o.ImageTag = "amd64-only" }, nil, appRepo + ":amd64-only has no linux/arm64"},
 		{"unsigned chart", func(o *Options) { o.ChartVersion = "1.3.0" }, nil, "chart " + f.reg.Host + "/" + chart + ":1.3.0"},
 		{"missing chart", func(o *Options) { o.ChartVersion = "9.9.9" }, nil, chart + ":9.9.9"},
+		{"chart version other than its tag", func(o *Options) { o.ChartVersion = "1.4.0" }, nil, "records version 1.1.0"},
 		{"no chart version", func(o *Options) { o.ChartVersion = "" }, nil, "give --chart-version"},
 		{"chart repository not oci", func(o *Options) { o.ChartRepository = "https://charts.example.com" }, nil, "must start with oci://"},
 		{"bad notes", func(o *Options) { o.Notes = "```yaml ilm:changes\n- kind: x\n```\n" }, nil, "ilm:changes block"},

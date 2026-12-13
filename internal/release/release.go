@@ -208,6 +208,9 @@ func resolveChart(ctx context.Context, opts Options, reg *registry.Client, c des
 	if err != nil {
 		return nil, "", fmt.Errorf("chart %w", err)
 	}
+	if resolved.Version != version {
+		return nil, "", fmt.Errorf("chart %s:%s records version %s in its configuration", ref, version, resolved.Version)
+	}
 	return &catalog.Chart{Ref: "oci://" + ref, Version: version, Digest: resolved.Digest}, resolved.KeyID, nil
 }
 
