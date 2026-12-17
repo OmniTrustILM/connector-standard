@@ -356,7 +356,7 @@ Write each page completely, title included: the parameters, compatibility and si
 
 The [documentation site](https://docs.otilm.com/) imports the pages of every connector in a catalog, at the docs commit of the release it shows. It adds a header to the overview with the version, lifecycle, support level, platform range, image and chart, and a warning to every page of a deprecated or retired connector. Not checked by connector-check: the rules below. The import refuses a connector that breaks one, names the file and the reason, and keeps the pages it imported before.
 
-**Files.** Only `.md` pages and `.svg`, `.png` and `.jpg` images, each image at most 1 MB. File and folder names start with a letter or a digit and hold only letters, digits, spaces, dots, hyphens and underscores. Agent instruction files such as `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` are refused. Symbolic links and submodules are refused. An SVG holds no script, no `foreignObject` or HTML element, no event attribute, no `xml:base`, no document type declaration or stylesheet instruction, and no reference other than to a `#` fragment or to a raster image or font embedded as a `data:` URI.
+**Files.** Only `.md` pages and `.svg`, `.png` and `.jpg` images, each image at most 1 MB. File and folder names start with a letter or a digit and hold only letters, digits, spaces, dots, hyphens and underscores. Agent instruction files such as `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` are refused. Symbolic links and submodules are refused. An SVG holds no script, no `foreignObject` or HTML element, no event attribute, no `ping` or `xml:base`, no document type declaration or stylesheet instruction, and no reference other than to a `#` fragment or to a raster image or font embedded as a `data:` URI.
 
 **Front matter.** Only `sidebar_position` (a number), `sidebar_label`, `title` and `description`. All are optional.
 
@@ -383,7 +383,7 @@ A single marker, or an empty pair, is replaced by the generated table. A pair wi
 <!-- /ilm:parameters -->
 ```
 
-**Visibility.** With `spec.docs.visibility: private` the import publishes nothing about the connector. The pages of a connector in the private catalog are public and marked as available on request. The site does not link the source repository of such a connector, or one that is not public, and a page that holds its address, in its text or its front matter, is refused. The site does not show the release notes of any connector, only the structured changes. Do not send readers to files in a repository they cannot open; put what they need on the page.
+**Visibility.** With `spec.docs.visibility: private` the import publishes nothing about the connector. The pages of a connector in the private catalog are public and marked as available on request. The site does not link the source repository of such a connector, or one that is not public, and a page that holds its address anywhere, front matter and the structured changes of its releases included, is refused. The site does not show the release notes of any connector, only the structured changes. Do not send readers to files in a repository they cannot open; put what they need on the page.
 
 Do not put QA use cases, test scenarios or videos in the documentation; they are internal material.
 
