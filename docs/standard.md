@@ -383,7 +383,7 @@ A single marker, or an empty pair, is replaced by the generated table. A pair wi
 <!-- /ilm:parameters -->
 ```
 
-**Visibility.** With `spec.docs.visibility: private` the import publishes nothing about the connector. The pages of a connector in the private catalog are public and marked as available on request. The site does not link the source repository of such a connector, or one that is not public, and a page or SVG image that holds the address of a repository that is not public, of any release, anywhere, as a URL or as an SSH address such as `git@host:owner/name`, front matter and the structured changes of its releases included, is refused. The site does not show the release notes of any connector, only the structured changes. Do not send readers to files in a repository they cannot open; put what they need on the page.
+**Visibility.** With `spec.docs.visibility: private` the import publishes nothing about the connector. The pages of a connector in the private catalog are public and marked as available on request. The site does not link the source repository of such a connector, or one that is not public, and a page or SVG image that holds the address of a repository that is not public, of any release of any connector in the catalogs, anywhere, as a URL or as an SSH address such as `git@host:owner/name`, front matter and the structured changes of its releases included, is refused. The site does not show the release notes of any connector, only the structured changes. Do not send readers to files in a repository they cannot open; put what they need on the page.
 
 Do not put QA use cases, test scenarios or videos in the documentation; they are internal material.
 
