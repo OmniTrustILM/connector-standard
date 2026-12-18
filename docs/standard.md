@@ -371,7 +371,7 @@ The [documentation site](https://docs.otilm.com/) imports the pages of a connect
 | `<!-- ilm:parameters -->` | Configuration parameters of the descriptor |
 | `<!-- ilm:compatibility -->` | Platform, operator and Kubernetes ranges, architectures, target systems |
 | `<!-- ilm:sizing -->` | Replicas, requests and limits, storage, database |
-| `<!-- ilm:changelog -->` | Every release in the catalog with its structured changes |
+| `<!-- ilm:changelog -->` | Each released version in the catalog up to the pinned one, with its structured changes |
 
 A single marker, or an empty pair, is replaced by the generated table. A pair with content keeps that content, so a table written by hand stays as it is:
 
