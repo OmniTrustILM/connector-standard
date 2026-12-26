@@ -14,7 +14,7 @@ Every record is a YAML file with `apiVersion: catalog.otilm.com/v1` and a `kind`
 - `source`: repository URL, commit, tag, commit time and visibility (`public`, `internal` or `private`).
 - `descriptor`: the released `connector.yaml`, as it was at the commit. Its `metadata.id` is the manifest's `id`, and its `spec.compatibility` ranges follow the descriptor's version range rules.
 - `icon`: the icon as base64, at most 64 KB, whose content passes the icon checks of DESC-005 for its media type.
-- `artifacts`: the image with its index digest and one digest per platform, companion images, the chart reference, version and digest, the operator manifest with its content and sha256, and the installers of an external deployment with their sha256. Every image, companion image, chart and operator manifest the descriptor's Kubernetes deployment declares must be here: an image or companion image from the declared repository (the tag may differ), a chart named as declared (the registry may differ), the operator manifest at the declared path, and its `sha256` must be the sha256 of its `content`. Every installer the descriptor's external deployment declares must be here under its name, with the declared `url`, `sha256` and `signed`.
+- `artifacts`: the image with its index digest and one digest per platform, companion images, the chart reference, version and digest, the operator manifest with its content and sha256, and the installers of an external deployment with their sha256. Every image, companion image, chart and operator manifest the descriptor's Kubernetes deployment declares must be here: an image or companion image from the declared repository (the tag may differ), a chart named as declared (the registry may differ), the operator manifest at the declared path, and its `sha256` must be the sha256 of its `content`. Every installer the descriptor's external deployment declares must be here under its name, with the `url`, `sha256` and `signed` it declares. A value the descriptor leaves out is known only at the release; the manifest carries it all the same.
 - `signatures`: the id of the key that verified each image and the chart, one for every image, companion image and chart in `artifacts`. A key id is `sha256:` and the sha256 of the public key in PKIX DER form. `catalog index` checks that it names a key of the publisher's record; `catalog resolve` verifies each signature in the registry with the recorded key.
 - `docs`: the commit and path of the documentation pages.
 - `releaseNotes` and `changes`: the release notes, and the structured entries taken from them (see [Structured changes](#structured-changes-in-release-notes)).
@@ -52,6 +52,7 @@ connector-check release-manifest [--ref <commit|tag>] [--repository <https url>]
                 [--publisher <name>] [--version <semver>] [--visibility public|internal|private]
                 [--notes-file <md>] [--key <pub.pem>]... [--image-tag <tag>]
                 [--chart-version <v>] [--chart-repository oci://<registry>/<path>]
+                [--installers-file <file>]
                 [--out <file>] [<dir>]
 ```
 
@@ -66,6 +67,7 @@ It reads the repository with `git`, so the repository can be on any Git host:
 - `--notes-file` is the markdown release notes.
 - `--image-tag` defaults to the version. `--chart-version` defaults to `version` in the chart's `Chart.yaml`. `--chart-repository` is where the chart is published, `oci://hub.omnitrustregistry.com/ilm-helm` by default; the descriptor names the chart, not its registry.
 - `--key` is a PEM public key (ECDSA) that may sign the image and the chart, repeatable. The default is the organisation's signing key, built into `connector-check`.
+- `--installers-file` is a YAML or JSON list of the released installers of an external deployment, for values that exist only after the build. Each entry holds `name`, `url`, `sha256` and `signed`, and fills the installer the descriptor declares under that name. A value the descriptor declares must be the same.
 - `--out` writes the manifest to a file instead of standard output.
 
 It then:

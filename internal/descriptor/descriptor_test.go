@@ -118,7 +118,7 @@ func TestParseReadsExternalDeployment(t *testing.T) {
 		t.Fatalf("secretStore bind = %+v", b)
 	}
 	a := e.Artifacts[0]
-	if a.URL == "" || a.Arch != "amd64" || len(a.SHA256) != 64 || !a.Signed {
+	if a.URL == "" || a.Arch != "amd64" || len(a.SHA256) != 64 || a.Signed == nil || !*a.Signed {
 		t.Fatalf("artifact = %+v", a)
 	}
 }

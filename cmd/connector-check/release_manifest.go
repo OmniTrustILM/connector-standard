@@ -33,6 +33,7 @@ func (l *stringList) Set(v string) error {
 type releaseFlags struct {
 	ref, repository, publisher, version, visibility string
 	notesFile, imageTag, chartVersion, chartRepo    string
+	installersFile                                  string
 	out                                             string
 	keys                                            stringList
 }
@@ -49,6 +50,7 @@ func parseReleaseFlags(fs *flag.FlagSet) *releaseFlags {
 	fs.StringVar(&f.imageTag, "image-tag", "", "image tag; defaults to the version")
 	fs.StringVar(&f.chartVersion, "chart-version", "", "chart version; defaults to the version in Chart.yaml")
 	fs.StringVar(&f.chartRepo, "chart-repository", defaultChartRepository, "OCI repository the chart is published under")
+	fs.StringVar(&f.installersFile, "installers-file", "", "YAML or JSON list of the released installers (name, url, sha256, signed)")
 	fs.StringVar(&f.out, "out", "", "write the manifest to this file instead of stdout")
 	return f
 }
@@ -142,6 +144,16 @@ func releaseOptions(ctx context.Context, f *releaseFlags, repoDir, tree string) 
 			return release.Options{}, err
 		}
 	}
+	var installers []release.Installer
+	if f.installersFile != "" {
+		raw, err := os.ReadFile(f.installersFile)
+		if err != nil {
+			return release.Options{}, err
+		}
+		if installers, err = release.ParseInstallers(raw); err != nil {
+			return release.Options{}, err
+		}
+	}
 	if err := os.Mkdir(tree, 0o700); err != nil {
 		return release.Options{}, err
 	}
@@ -158,8 +170,9 @@ func releaseOptions(ctx context.Context, f *releaseFlags, repoDir, tree string) 
 		Source: catalog.Source{
 			Repository: repoURL, Commit: rev.Commit, Tag: rev.Tag, Date: rev.Date, Visibility: f.visibility,
 		},
-		Notes:     string(notes),
-		CreatedBy: "connector-check " + version,
+		Notes:      string(notes),
+		Installers: installers,
+		CreatedBy:  "connector-check " + version,
 	}, nil
 }
 

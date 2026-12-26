@@ -282,7 +282,7 @@ At least one of `kubernetes` and `external`.
 | `port` | Port the installed connector serves on. |
 | `parameters` | The settings a user can change, with the host binds below. |
 | `requirements` | What the host needs, in words, for example joining a domain or running as a managed service account. |
-| `artifacts` | What is installed: `name`, `type` (for example `msi`), `os`, `arch`, `url` to download it, `sha256` (lower-case hex) of the file, and `signed` when the file carries a code signature. |
+| `artifacts` | What is installed: `name`, `type` (for example `msi`), `os`, `arch`, `url` to download it, `sha256` (lower-case hex) of the file, and `signed` when the file carries a code signature. Leave out `url`, `sha256` and `signed` when they are known only after the build; the release manifest then takes them [from the release](catalog.md#building-a-release-manifest). |
 | `docs` | The page that explains the installation. |
 
 A host parameter has the same fields as a Kubernetes parameter, but its `bind` places the value in exactly one of these places:

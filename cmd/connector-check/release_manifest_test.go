@@ -253,3 +253,47 @@ func TestReleaseManifestRefusesCredentialsBeforeCloning(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseManifestInstallersFile(t *testing.T) {
+	f := newReleaseFixture(t)
+	dir := f.repo(t, func(dir string) {
+		path := filepath.Join(dir, "connector.yaml")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		edited := strings.Replace(string(raw), "    kubernetes:\n", "    external:\n      artifacts:\n        - { name: installer, type: msi }\n    kubernetes:\n", 1)
+		if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	sha := strings.Repeat("a", 64)
+	installers := filepath.Join(t.TempDir(), "installers.json")
+	entry := `[{"name": "installer", "url": "https://downloads.example.com/installer.msi", "sha256": "` + sha + `", "signed": false}]`
+	if err := os.WriteFile(installers, []byte(entry), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := runCmd(t, f.args("--ref", "v1.2.0", "--installers-file", installers, dir)...)
+	if code != 0 {
+		t.Fatalf("exit %d\nstderr: %s", code, stderr)
+	}
+	m, err := catalog.ParseReleaseManifest([]byte(stdout))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := catalog.ExternalArtifact{Name: "installer", URL: "https://downloads.example.com/installer.msi", SHA256: sha}
+	if len(m.Artifacts.External) != 1 || m.Artifacts.External[0] != want {
+		t.Errorf("external %+v", m.Artifacts.External)
+	}
+
+	for _, path := range []string{"", filepath.Join(t.TempDir(), "missing")} {
+		args := f.args("--ref", "v1.2.0", dir)
+		if path != "" {
+			args = f.args("--ref", "v1.2.0", "--installers-file", path, dir)
+		}
+		if code, _, _ := runCmd(t, args...); code != 2 {
+			t.Errorf("installers file %q: exit %d", path, code)
+		}
+	}
+}

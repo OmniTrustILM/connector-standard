@@ -268,5 +268,5 @@ type Artifact struct {
 	URL    string `yaml:"url"`
 	Arch   string `yaml:"arch"`
 	SHA256 string `yaml:"sha256"`
-	Signed bool   `yaml:"signed"`
+	Signed *bool  `yaml:"signed"`
 }
