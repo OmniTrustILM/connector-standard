@@ -17,12 +17,12 @@ ARG TARGETOS=linux
 ARG TARGETARCH
 ARG HELM_VERSION=v4.3.3
 ARG HELM_COMMIT=cd79a8946f4c14b5c153fe988f14d0b2fe32f11c
-ARG X_NET_VERSION=v0.64.0
 ENV GOTOOLCHAIN=go1.27.5
 WORKDIR /src
+COPY patches/helm-x-net.patch /helm-x-net.patch
 RUN git -c advice.detachedHead=false clone --quiet --depth 1 --branch "${HELM_VERSION}" https://github.com/helm/helm.git . \
     && test "$(git rev-parse HEAD)" = "${HELM_COMMIT}" \
-    && go get "golang.org/x/net@${X_NET_VERSION}"
+    && git apply /helm-x-net.patch
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
     -ldflags "-s -w \
       -X helm.sh/helm/v4/internal/version.version=${HELM_VERSION} \
