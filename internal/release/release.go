@@ -38,7 +38,16 @@ type Options struct {
 	ChartRepository string // oci://<registry>/<path> the chart is published under
 	Source          catalog.Source
 	Notes           string
+	Installers      []Installer
 	CreatedBy       string
+}
+
+// Installer is an installer of an external deployment as it was released.
+type Installer struct {
+	Name   string `yaml:"name"`
+	URL    string `yaml:"url"`
+	SHA256 string `yaml:"sha256"`
+	Signed *bool  `yaml:"signed"`
 }
 
 // Version returns the release version: given when set, else the tag without a
@@ -90,10 +99,8 @@ func Build(ctx context.Context, opts Options, reg *registry.Client) (*catalog.Re
 	if m.Icon, err = icon(opts.Dir, d.Metadata.Icon); err != nil {
 		return nil, err
 	}
-	if ext := d.Spec.Deployment.External; ext != nil {
-		for _, a := range ext.Artifacts {
-			m.Artifacts.External = append(m.Artifacts.External, catalog.ExternalArtifact{Name: a.Name, URL: a.URL, SHA256: a.SHA256, Signed: a.Signed})
-		}
+	if m.Artifacts.External, err = external(d.Spec.Deployment.External, opts.Installers); err != nil {
+		return nil, err
 	}
 	if d.Spec.Deployment.Kubernetes != nil {
 		if err := kubernetes(ctx, opts, reg, d, m); err != nil {
@@ -101,6 +108,54 @@ func Build(ctx context.Context, opts Options, reg *registry.Client) (*catalog.Re
 		}
 	}
 	return m, nil
+}
+
+// external returns the installers ext declares, each with the values of the
+// released installer of its name when there is one.
+func external(ext *descriptor.External, released []Installer) ([]catalog.ExternalArtifact, error) {
+	var out []catalog.ExternalArtifact
+	if ext != nil {
+		for _, a := range ext.Artifacts {
+			out = append(out, catalog.ExternalArtifact{Name: a.Name, URL: a.URL, SHA256: a.SHA256, Signed: a.Signed != nil && *a.Signed})
+		}
+	}
+	for _, r := range released {
+		i := slices.IndexFunc(out, func(a catalog.ExternalArtifact) bool { return a.Name == r.Name })
+		if i < 0 {
+			return nil, fmt.Errorf("%s declares no installer %q", descriptor.FileName, r.Name)
+		}
+		out[i] = catalog.ExternalArtifact{Name: r.Name, URL: r.URL, SHA256: r.SHA256, Signed: *r.Signed}
+	}
+	return out, nil
+}
+
+// ParseInstallers reads the list of released installers. Every entry holds all
+// fields, and no name repeats.
+func ParseInstallers(raw []byte) ([]Installer, error) {
+	const file = "installers file"
+	if err := schemacheck.CheckDocuments(raw, file); err != nil {
+		return nil, err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	var installers []Installer
+	if err := dec.Decode(&installers); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if installers == nil {
+		return nil, fmt.Errorf("%s holds no list", file)
+	}
+	seen := map[string]bool{}
+	for i, r := range installers {
+		if r.Name == "" || r.URL == "" || r.SHA256 == "" || r.Signed == nil {
+			return nil, fmt.Errorf("%s: entry %d needs name, url, sha256 and signed", file, i+1)
+		}
+		if seen[r.Name] {
+			return nil, fmt.Errorf("%s: more than one entry for %q", file, r.Name)
+		}
+		seen[r.Name] = true
+	}
+	return installers, nil
 }
 
 func kubernetes(ctx context.Context, opts Options, reg *registry.Client, d *descriptor.Descriptor, m *catalog.ReleaseManifest) error {

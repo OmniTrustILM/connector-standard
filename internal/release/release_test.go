@@ -469,3 +469,80 @@ func TestParseNotesReadsFencesAsCommonMarkDoes(t *testing.T) {
 		})
 	}
 }
+
+const installerURL = "https://registry.example.com/v2/example/agent/blobs/sha256:"
+
+func installersYAML(name, sha, signed string) string {
+	return "- { name: " + name + ", url: \"" + installerURL + sha + "\", sha256: " + sha + ", signed: " + signed + " }\n"
+}
+
+// buildWithInstallers builds a manifest whose descriptor declares the external
+// artifacts, with the installers file content.
+func buildWithInstallers(t *testing.T, declared, installers string) (*catalog.ReleaseManifest, error) {
+	t.Helper()
+	f := newFixture(t)
+	editDescriptor(t, f.dir, "    kubernetes:\n", "    external:\n      artifacts:\n"+declared+"    kubernetes:\n")
+	opts := f.options()
+	var err error
+	if opts.Installers, err = ParseInstallers([]byte(installers)); err != nil {
+		return nil, err
+	}
+	m, err := f.build(t, opts)
+	if err != nil {
+		return nil, err
+	}
+	_, err = Encode(m)
+	return m, err
+}
+
+func TestBuildTakesInstallersFromTheRelease(t *testing.T) {
+	sha := strings.Repeat("a", 64)
+	other := strings.Repeat("b", 64)
+	m, err := buildWithInstallers(t,
+		"        - { name: installer, type: msi }\n        - { name: agent, url: https://downloads.example.com/agent, sha256: "+other+", signed: true }\n",
+		installersYAML("installer", sha, "true"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []catalog.ExternalArtifact{
+		{Name: "installer", URL: installerURL + sha, SHA256: sha, Signed: true},
+		{Name: "agent", URL: "https://downloads.example.com/agent", SHA256: other, Signed: true},
+	}
+	if !reflect.DeepEqual(m.Artifacts.External, want) {
+		t.Errorf("external %+v, want %+v", m.Artifacts.External, want)
+	}
+}
+
+func TestBuildRefusesInstallers(t *testing.T) {
+	sha := strings.Repeat("a", 64)
+	entry := installersYAML("installer", sha, "true")
+	for _, tc := range []struct{ name, declared, installers, want string }{
+		{"no value anywhere", "{ name: installer }", "[]", "/artifacts/external/0/url"},
+		{"another declared url", "{ name: installer, url: https://downloads.example.com/x }", entry, "/artifacts/external/0/url"},
+		{"another declared sha256", "{ name: installer, sha256: " + strings.Repeat("b", 64) + " }", entry, "/artifacts/external/0/sha256"},
+		{"another declared signed", "{ name: installer, signed: false }", entry, "/artifacts/external/0/signed"},
+		{"undeclared name", "{ name: agent }", entry, `declares no installer "installer"`},
+		{"repeated name", "{ name: installer }", entry + entry, `more than one entry for "installer"`},
+		{"missing signed", "{ name: installer }", "- { name: installer, url: https://downloads.example.com/x, sha256: " + sha + " }", "needs name, url, sha256 and signed"},
+		{"unknown field", "{ name: installer }", "- { name: installer, sha512: x }", "sha512"},
+		{"no list", "{ name: installer }", "null", "holds no list"},
+		{"two documents", "{ name: installer }", "[]\n---\n[]\n", "installers file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := buildWithInstallers(t, "        - "+tc.declared+"\n", tc.installers)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestBuildRefusesInstallersWithoutExternalDeployment(t *testing.T) {
+	f := newFixture(t)
+	opts := f.options()
+	signed := true
+	opts.Installers = []Installer{{Name: "installer", URL: installerURL, SHA256: strings.Repeat("a", 64), Signed: &signed}}
+	if _, err := f.build(t, opts); err == nil || !strings.Contains(err.Error(), "declares no installer") {
+		t.Errorf("got %v", err)
+	}
+}

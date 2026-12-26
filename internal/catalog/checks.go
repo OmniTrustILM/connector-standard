@@ -175,7 +175,8 @@ func checkDeclaredNames(out []Violation, k *descriptor.Kubernetes, a Artifacts) 
 }
 
 // checkDeclaredExternal requires every installer of the descriptor's external
-// deployment ext, with the declared URL, sha256 and signing.
+// deployment ext, with the URL, sha256 and signing it declares. A value it
+// leaves out is known only at the release and is not compared.
 func checkDeclaredExternal(out []Violation, carried []ExternalArtifact, ext *descriptor.External) []Violation {
 	if ext == nil {
 		return out
@@ -192,15 +193,19 @@ func checkDeclaredExternal(out []Violation, carried []ExternalArtifact, ext *des
 }
 
 func checkExternalFields(out []Violation, c ExternalArtifact, a descriptor.Artifact, i string) []Violation {
+	signed := ""
+	if a.Signed != nil {
+		signed = strconv.FormatBool(*a.Signed)
+	}
 	for _, f := range []struct {
 		field          string
 		carried, wants string
 	}{
 		{"url", c.URL, a.URL},
 		{"sha256", c.SHA256, a.SHA256},
-		{"signed", strconv.FormatBool(c.Signed), strconv.FormatBool(a.Signed)},
+		{"signed", strconv.FormatBool(c.Signed), signed},
 	} {
-		if f.carried != f.wants {
+		if f.wants != "" && f.carried != f.wants {
 			out = append(out, Violation{Path: schemacheck.Pointer("artifacts", "external", i, f.field), Message: fmt.Sprintf("%s is not the declared %s", f.carried, f.wants)})
 		}
 	}
