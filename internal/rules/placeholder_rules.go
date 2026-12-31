@@ -18,8 +18,8 @@ var (
 	// descriptorPlaceholder matches a value that is one <...>.
 	descriptorPlaceholder = regexp.MustCompile(`^<[^<>]+>$`)
 	// pagePlaceholder matches a line that is one <...> with several words, the
-	// first with a capital letter, which no HTML tag or autolink has.
-	pagePlaceholder = regexp.MustCompile(`^<[A-Z][^<>]* [^<>]*>$`)
+	// first with a capital letter. An HTML tag with attributes has a "=".
+	pagePlaceholder = regexp.MustCompile(`^<[A-Z][^<>=]* [^<>=]*>$`)
 	// exampleHost matches the hosts that RFC 2606 reserves for examples.
 	exampleHost = regexp.MustCompile(`(?i)^(.+\.)?(example|example\.(com|net|org))(:\d+)?$`)
 )

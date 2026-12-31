@@ -67,7 +67,7 @@ spec:
   deployment:
     kubernetes: { image: hub.example.dev/examples/acme }
 `, map[string]string{
-		"README.md": "# Acme\n\n<br>\n<https://docs.acme.dev>\n<DETAILS>\nUse `<release>`.\n    <An indented code block>\n",
+		"README.md": "# Acme\n\n<br>\n<https://docs.acme.dev>\n<DETAILS>\n<IMG src=\"logo.svg\">\nUse `<release>`.\n    <An indented code block>\n",
 		"docs/site/overview.md": "~~~~\n~~~\n<Still in the block>\n~~~~ yaml\n<Still in the block>\n~~~~\n" +
 			"Run `helm install <release name>`.\n",
 	})

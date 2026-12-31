@@ -2,9 +2,11 @@ package rules
 
 import (
 	"io/fs"
+	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
+	"strings"
+	"text/template/parse"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -12,13 +14,6 @@ import (
 const (
 	ruleDeploy005 = "DEPLOY-005"
 	chartLib      = "chart-lib"
-)
-
-var (
-	templateComment = regexp.MustCompile(`(?s)\{\{-?\s*/\*.*?\*/\s*-?\}\}`)
-	// chartLibDefinition matches the define or block action of a template with a
-	// name of chart-lib.
-	chartLibDefinition = regexp.MustCompile("\\{\\{-?\\s*(?:define|block)\\s+[\"`](" + chartLib + "\\.[^\"`]+)[\"`]")
 )
 
 // checkChartLibTemplates reports the templates of chart-lib that a chart with
@@ -48,13 +43,27 @@ func checkChartLibTemplates(ctx *Context) []Finding {
 		if err != nil {
 			return nil
 		}
-		for _, m := range chartLibDefinition.FindAllSubmatch(templateComment.ReplaceAll(raw, nil), -1) {
+		for _, name := range chartLibDefinitions(string(raw)) {
 			findings = append(findings, warningAt(ruleDeploy005, filepath.ToSlash(rel),
-				"defines the template %q, which replaces the one of %s", m[1], chartLib))
+				"defines the template %q, which replaces the one of %s", name, chartLib))
 		}
 		return nil
 	})
 	return findings
+}
+
+// chartLibDefinitions returns the sorted names of the chart-lib templates that
+// text defines, and none when text is not a valid template.
+func chartLibDefinitions(text string) []string {
+	trees := map[string]*parse.Tree{}
+	tree := parse.New("")
+	tree.Mode = parse.SkipFuncCheck
+	if _, err := tree.Parse(text, "", "", trees); err != nil {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(trees)), func(name string) bool {
+		return !strings.HasPrefix(name, chartLib+".")
+	})
 }
 
 func dependsOnChartLib(dir, chartPath string) bool {

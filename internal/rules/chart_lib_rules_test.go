@@ -21,9 +21,12 @@ func TestDEPLOY005ChartLibTemplates(t *testing.T) {
 		{"own workload", dependent, "kind: StatefulSet\n" + `{{ include "chart-lib.connector.metadata" . }}`, nil},
 		{"similar name", dependent, `{{ define "chart-library.name" }}{{ end }}`, nil},
 		{"in a comment", dependent, `{{- /* {{ define "chart-lib.connector" }} */ -}}`, nil},
+		{"in a string", dependent, "{{ printf `{{ define \"chart-lib.connector\" }}` }}", nil},
+		{"escaped name", dependent, `{{ define "chart-lib\u002econnector" }}{{ end }}`, []string{"chart-lib.connector"}},
+		{"not a template", dependent, `{{ define "chart-lib.connector" }}`, nil},
 		{"define", dependent, `{{- define "chart-lib.connector.service" -}}{{- end -}}`, []string{"chart-lib.connector.service"}},
 		{"define in backquotes and block", dependent, "{{define `chart-lib.images.image`}}{{end}}" + `{{ block "chart-lib.connector" . }}{{ end }}`,
-			[]string{"chart-lib.images.image", "chart-lib.connector"}},
+			[]string{"chart-lib.connector", "chart-lib.images.image"}},
 		{"unreadable Chart.yaml", "dependencies: {", `{{ define "chart-lib.connector" }}{{ end }}`, nil},
 	}
 	for _, c := range cases {
