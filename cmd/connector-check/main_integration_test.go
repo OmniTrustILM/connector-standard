@@ -15,8 +15,6 @@ func TestInitPassesCheckWithRendering(t *testing.T) {
 	for _, id := range []string{"acme-ca-connector", "null", strings.Repeat("a", 53)} {
 		dir := initRepo(t, id)
 		code, out, errOut := runCmd(t, "check", dir)
-		if code != 0 || !strings.Contains(out, "0 errors, 0 warnings") {
-			t.Errorf("%s: exit %d\nstdout: %s\nstderr: %s", id, code, out, errOut)
-		}
+		requireOnlyPlaceholderWarnings(t, code, out, errOut)
 	}
 }

@@ -33,6 +33,7 @@ func deployRules() []Rule {
 		{ID: ruleDeploy002, Since: "1.0.0", Summary: "the operator manifest matches the declared image and port", Check: checkOperatorManifest},
 		{ID: ruleDeploy003, Since: "1.0.0", Summary: "the rendered chart matches the declared image and port", Check: checkRenderedChart},
 		{ID: ruleDeploy004, Since: "1.0.0", Summary: "requests and limits a chart or manifest sets equal sizing.containers where sizing declares them", Check: checkDeployResources},
+		{ID: ruleDeploy005, Since: "1.1.0", Summary: "a chart that uses chart-lib replaces none of its templates", Check: checkChartLibTemplates},
 	}
 }
 

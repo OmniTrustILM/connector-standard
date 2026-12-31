@@ -35,6 +35,10 @@ func errorAt(rule, path, format string, args ...any) Finding {
 	return Finding{Rule: rule, Severity: Error, Path: path, Message: fmt.Sprintf(format, args...)}
 }
 
+func warningAt(rule, path, format string, args ...any) Finding {
+	return Finding{Rule: rule, Severity: Warning, Path: path, Message: fmt.Sprintf(format, args...)}
+}
+
 // checkSchema reports nothing when Raw is nil: a missing descriptor is LAYOUT-001's
 // finding. A descriptor that passes the schema but does not decode into the typed
 // fields is reported too, so the rules that need them are not skipped silently.

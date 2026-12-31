@@ -477,7 +477,15 @@ func TestInitWritesARepositoryThatPassesCheck(t *testing.T) {
 		}
 	}
 	code, out, errOut = runCmd(t, "check", "--no-render", dir)
-	if code != 0 || !strings.Contains(out, "0 errors, 0 warnings") {
+	requireOnlyPlaceholderWarnings(t, code, out, errOut)
+}
+
+// requireOnlyPlaceholderWarnings fails unless check passed and warned about
+// nothing but what init leaves to fill in.
+func requireOnlyPlaceholderWarnings(t *testing.T, code int, out, errOut string) {
+	t.Helper()
+	warnings := strings.Count(out, "warning ")
+	if code != 0 || !strings.Contains(out, "0 errors") || warnings == 0 || warnings != strings.Count(out, "warning LAYOUT-003 ") {
 		t.Fatalf("check: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
 	}
 }
