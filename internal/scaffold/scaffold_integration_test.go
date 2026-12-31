@@ -78,6 +78,22 @@ func dig(v any, keys ...string) any {
 	return v
 }
 
+func expect(t *testing.T, name string, got, want any) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s is %v, want %v", name, got, want)
+	}
+}
+
+// expectOptional checks whether the objects that a value enables are rendered.
+func expectOptional(t *testing.T, docs map[string]map[string]any, want bool) {
+	t.Helper()
+	for _, kind := range []string{"NetworkPolicy", "PodDisruptionBudget", "Secret", "ServiceMonitor", "Job"} {
+		_, got := docs[kind]
+		expect(t, kind+" rendered", got, want)
+	}
+}
+
 func TestChart(t *testing.T) {
 	chart := writeChart(t)
 
@@ -87,47 +103,27 @@ func TestChart(t *testing.T) {
 
 	t.Run("renders the defaults", func(t *testing.T) {
 		docs := renderObjects(t, chart)
-		for _, kind := range []string{"NetworkPolicy", "PodDisruptionBudget", "Secret", "ServiceMonitor", "Job"} {
-			if _, ok := docs[kind]; ok {
-				t.Errorf("a %s is rendered by default", kind)
-			}
-		}
+		expectOptional(t, docs, false)
 		pod := dig(docs["Deployment"], "spec", "template", "spec")
-		if got := dig(pod, "automountServiceAccountToken"); got != false {
-			t.Errorf("automountServiceAccountToken %v", got)
-		}
-		if got := dig(pod, "terminationGracePeriodSeconds"); got != 40 {
-			t.Errorf("terminationGracePeriodSeconds %v", got)
-		}
+		expect(t, "automountServiceAccountToken", dig(pod, "automountServiceAccountToken"), false)
+		expect(t, "terminationGracePeriodSeconds", dig(pod, "terminationGracePeriodSeconds"), 40)
 		connector := dig(pod, "containers").([]any)[0]
-		if got := dig(connector, "image"); got != "registry.example.com/"+testID+":1.0.0" {
-			t.Errorf("image %v", got)
-		}
-		if got := dig(connector, "resources"); got != nil {
-			t.Errorf("default resources %v", got)
-		}
-		wantEnv := []any{map[string]any{"name": "PORT", "value": "8080"}, map[string]any{"name": "LOG_LEVEL", "value": "INFO"}}
-		if got := dig(connector, "env"); !reflect.DeepEqual(got, wantEnv) {
-			t.Errorf("env %v", got)
-		}
+		expect(t, "image", dig(connector, "image"), "registry.example.com/"+testID+":1.0.0")
+		expect(t, "resources", dig(connector, "resources"), nil)
+		expect(t, "env", dig(connector, "env"), []any{
+			map[string]any{"name": "PORT", "value": "8080"},
+			map[string]any{"name": "LOG_LEVEL", "value": "INFO"},
+		})
 	})
 
 	t.Run("renders what the values enable", func(t *testing.T) {
 		docs := renderObjects(t, chart, "networkPolicy.enabled=true", "networkPolicy.ingressFrom[0].namespaceSelector.matchLabels.team=a",
 			"lifecycle.podDisruptionBudget.enabled=true", "metrics.enabled=true", "metrics.serviceMonitor.enabled=true",
 			"trusted.certificates=pem", "registration.platformUrl=http://core/api", "registration.name=Acme")
-		for _, kind := range []string{"NetworkPolicy", "PodDisruptionBudget", "Secret", "ServiceMonitor", "Job"} {
-			if _, ok := docs[kind]; !ok {
-				t.Errorf("no %s", kind)
-			}
-		}
-		from := dig(dig(docs["NetworkPolicy"], "spec", "ingress").([]any)[0], "from")
-		want := []any{
+		expectOptional(t, docs, true)
+		expect(t, "ingress from", dig(dig(docs["NetworkPolicy"], "spec", "ingress").([]any)[0], "from"), []any{
 			map[string]any{"podSelector": map[string]any{}},
 			map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{"team": "a"}}},
-		}
-		if !reflect.DeepEqual(from, want) {
-			t.Errorf("ingress from %v, want %v", from, want)
-		}
+		})
 	})
 }
