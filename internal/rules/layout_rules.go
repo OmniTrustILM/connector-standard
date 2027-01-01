@@ -24,6 +24,7 @@ func layoutRules() []Rule {
 	return []Rule{
 		{ID: ruleLayout001, Since: "1.0.0", Summary: "exactly one connector.yaml, at the repository root", Check: checkSingleDescriptor},
 		{ID: ruleLayout002, Since: "1.0.0", Summary: "README.md exists; Dockerfile exists for a Kubernetes deployment", Check: checkRequiredFiles},
+		{ID: ruleLayout003, Since: "1.1.0", Summary: "nothing that init leaves to fill in is left", Check: checkPlaceholders},
 		{ID: ruleDocs001, Since: "1.0.0", Summary: "the required documentation pages exist", Check: checkDocsPages},
 	}
 }
@@ -136,6 +137,18 @@ func resolveInside(dir, rel string) (string, error) {
 		return "", fmt.Errorf("%q must resolve to a path inside the repository", rel)
 	}
 	return resolved, nil
+}
+
+// readInside reads the regular file that rel resolves to inside dir.
+func readInside(dir, rel string) ([]byte, error) {
+	resolved, err := resolveInside(dir, rel)
+	if err != nil {
+		return nil, err
+	}
+	if !isFile(resolved) {
+		return nil, fmt.Errorf("%q is not a regular file", rel)
+	}
+	return os.ReadFile(resolved)
 }
 
 // isFileInside reports whether rel resolves to a regular file inside dir.

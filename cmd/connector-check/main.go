@@ -264,7 +264,9 @@ func runRules(args []string, stdout, stderr io.Writer) int {
 
 const initNextSteps = `
 Next steps:
-  1. Replace every <placeholder> in these files.
+  1. Replace every <placeholder> and registry.example.com in these files, except
+     the placeholders of the operator manifest. Run helm dependency update on the
+     chart and commit its Chart.lock.
   2. Write the connector and make the Dockerfile build its image.
   3. Run the image and write its capabilities into connector.yaml:
        connector-check project --url <base url> --write %[1]s

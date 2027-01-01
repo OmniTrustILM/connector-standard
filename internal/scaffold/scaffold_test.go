@@ -19,12 +19,12 @@ var wantFiles = []string{
 	"Dockerfile",
 	"README.md",
 	"connector.yaml",
+	"deploy/charts/acme-ca-connector/.gitignore",
+	"deploy/charts/acme-ca-connector/.helmignore",
 	"deploy/charts/acme-ca-connector/Chart.yaml",
-	"deploy/charts/acme-ca-connector/templates/_helpers.tpl",
-	"deploy/charts/acme-ca-connector/templates/deployment.yaml",
-	"deploy/charts/acme-ca-connector/templates/networkpolicy.yaml",
-	"deploy/charts/acme-ca-connector/templates/poddisruptionbudget.yaml",
-	"deploy/charts/acme-ca-connector/templates/service.yaml",
+	"deploy/charts/acme-ca-connector/templates/NOTES.txt",
+	"deploy/charts/acme-ca-connector/templates/_settings.tpl",
+	"deploy/charts/acme-ca-connector/templates/objects.yaml",
 	"deploy/charts/acme-ca-connector/values.yaml",
 	"deploy/operator/acme-ca-connector.connector.yaml",
 	"docs/site/deployment.md",
@@ -350,14 +350,11 @@ func TestGeneratedFilesContent(t *testing.T) {
 		}
 		return string(raw)
 	}
-	if !strings.Contains(read("Dockerfile"), "USER 65532:65532") {
+	if !strings.Contains(read("Dockerfile"), "USER 10001:10001") {
 		t.Error("Dockerfile does not run as the numeric non-root user")
 	}
 	if !strings.Contains(read("docs/site/deployment.md"), "kubectl rollout restart") {
 		t.Error("deployment page does not explain how to roll pods after a Secret changes")
-	}
-	if !strings.Contains(read("deploy/charts/acme-ca-connector/values.yaml"), `existingSecret: ""`) {
-		t.Error("values.yaml has no empty existingSecret")
 	}
 	var m struct {
 		Spec map[string]any `yaml:"spec"`
@@ -365,7 +362,7 @@ func TestGeneratedFilesContent(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(read("deploy/operator/acme-ca-connector.connector.yaml")), &m); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"secretRefs", "nodeSelector", "tolerations", "affinity", "securityContext", "strategy", "replicas", "lifecycle"} {
+	for _, field := range []string{"env", "metrics", "nodeSelector", "tolerations", "affinity", "securityContext", "strategy", "replicas", "lifecycle"} {
 		if _, ok := m.Spec[field]; !ok {
 			t.Errorf("operator manifest has no spec.%s", field)
 		}

@@ -8,6 +8,8 @@
 
 <How to install the chart in `deploy/charts/[[ .ID ]]`.>
 
+The chart creates a NetworkPolicy only with `networkPolicy.enabled: true`. The policy admits the pods of the release namespace; add the platform to `networkPolicy.ingressFrom` when it runs in another namespace.
+
 The chart does not restart the pods when a Secret or ConfigMap they reference changes; the operator does. After changing one, roll the pods yourself, for example with `kubectl rollout restart deployment -l app.kubernetes.io/instance=<release name>`.
 
 ## Configuration

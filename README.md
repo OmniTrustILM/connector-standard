@@ -35,7 +35,7 @@ connector-check catalog verify --key <pem>... <dir|OCI ref>
 - `check` applies the rules to a repository. `--url` also compares the descriptor with a running connector. `--no-render` skips rendering the chart.
 - `project` prints the `capabilities` block of a running connector, or with `--write` writes it into `<dir>/connector.yaml`.
 - `rules` lists every rule with the version that introduced it.
-- `init` writes the skeleton of a new connector repository into `<dir>` that passes `check` as written. It never overwrites a file: when one exists it writes nothing and exits 2.
+- `init` writes the skeleton of a new connector repository into `<dir>`, with a chart built on [`chart-lib`](https://github.com/OmniTrustILM/helm-common). It passes `check` as written, with a warning for each placeholder to replace. It never overwrites a file: when one exists it writes nothing and exits 2.
 - `release-manifest` builds the catalog release manifest of one release, after the same check as `check`, and verifies the image and chart signatures. Exit 1 means the repository at the release commit does not pass `check`.
 - `catalog index` writes a catalog's `index.json`, or with `--check` fails when it is out of date; `--base` compares it with the protected base index. `catalog resolve` checks in the registry that every artifact of a release exists at its digest and is signed by a key of the publisher. `catalog verify` checks a catalog's signatures and files. See [catalog.md](docs/catalog.md).
 
@@ -60,7 +60,7 @@ Flags go before `<dir>`.
 
 ```sh
 make lint test
-go test -tags integration ./...   # needs helm on PATH
+go test -tags integration ./...   # needs helm on PATH and access to the registry of chart-lib
 docker build -t connector-check:dev .
 ```
 

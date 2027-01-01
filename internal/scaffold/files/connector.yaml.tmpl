@@ -25,15 +25,24 @@ spec:
   registration:
     defaultName: [[ quote .Name ]]
     authTypes: [none]
+  requirements:
+    database: false
+    egress: "<Outbound access the connector needs, for example HTTPS to the target system>"
+  operations:                            # confirm each value for this connector
+    multipleReplicas: false              # true when more than one replica can run at once
+    rollout: recreate                    # rolling only when more than one replica can run at once
+    upgrade: unattended                  # unattended, migration or guided
+    durableSecrets: []                   # keys that must survive removal of the connector
   sizing:
     # The chart values and the operator manifest carry these requests and
     # limits as a commented recommendation; change all three together.
     basis: estimated                     # measured once you measured it under a described load
-    replicas: { minimum: 1 }
+    replicas: { minimum: 1, highAvailability: null }
     containers:
       - name: connector
-        requests: { cpu: 100m, memory: 256Mi }
-        limits: { memory: 512Mi }
+        requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 128Mi }
+        limits: { memory: 256Mi, ephemeral-storage: 256Mi }
+    storage: { ephemeral: 128Mi }        # the sizing calculator reads this figure
   docs:
     path: docs/site
     visibility: public
@@ -43,4 +52,15 @@ spec:
       chart: { name: [[ quote .ID ]], path: "deploy/charts/[[ .ID ]]" }
       operator: { manifest: "deploy/operator/[[ .ID ]].connector.yaml" }
       port: 8080                         # the port the connector serves on
-      parameters: []
+      parameters:                        # every setting a user can change
+        - name: PORT
+          title: Port
+          type: integer
+          default: 8080
+          advanced: true
+          bind: { env: PORT }
+        - name: LOG_LEVEL
+          title: Log level
+          type: string
+          default: INFO
+          bind: { env: LOG_LEVEL }

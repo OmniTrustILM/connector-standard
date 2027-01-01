@@ -1,44 +1,28 @@
-# Default values. Image and port must match connector.yaml (spec.deployment.kubernetes);
-# the recommended resources below match spec.sizing.
-
-replicaCount: 1
-
-# Deployment rollout strategy; empty uses the Kubernetes default (RollingUpdate).
-strategy: {}
+# Default values. They have the names of the operator's Connector resource where
+# it has the same field. Image and port must match connector.yaml
+# (spec.deployment.kubernetes); the recommended resources match spec.sizing.
 
 image:
-  repository: "registry.example.com/[[ .ID ]]"
-  tag: ""                 # defaults to the chart appVersion
+  registry: registry.example.com
+  repository: ""
+  name: [[ quote .ID ]]
+  tag: ""                 # empty selects the chart appVersion
+  digest: ""              # used instead of the tag
   pullPolicy: IfNotPresent
+  pullSecrets: []         # names of existing Secrets
 
-imagePullSecrets: []
+replicas: 1
 
-# Extra labels and annotations on every resource, and on the pods only.
-commonLabels: {}
-commonAnnotations: {}
-podLabels: {}
-podAnnotations: {}
-
-serviceAccountName: ""
-# Mount the service account token only for a connector that calls the Kubernetes API.
-automountServiceAccountToken: false
-
-podSecurityContext:
-  runAsNonRoot: true
-  seccompProfile:
-    type: RuntimeDefault
-
-securityContext:
-  allowPrivilegeEscalation: false
-  readOnlyRootFilesystem: true
-  capabilities:
-    drop: [ALL]
-
-containerPort: 8080
+# Rollout strategy; RollingUpdate runs two replicas for a moment.
+strategy:
+  type: Recreate
 
 service:
   type: ClusterIP
-  port: 8080
+  port: 8080              # the connector listens on it too, through PORT
+
+logging:
+  level: INFO
 
 resources: {}
   # We follow recommendations and general guidelines to manage resources from:
@@ -48,63 +32,95 @@ resources: {}
   # lines, adjust them as necessary, and remove the curly braces after 'resources'.
   # requests:
   #   cpu: 100m
-  #   memory: 256Mi
+  #   memory: 128Mi
+  #   ephemeral-storage: 128Mi
   # limits:
-  #   memory: 512Mi
+  #   memory: 256Mi
+  #   ephemeral-storage: 256Mi
 
-# Liveness checks start once the startup probe succeeds; these defaults give the
-# connector the operator's startup allowance of 45 checks 10 seconds apart.
-startupProbe:
-  httpGet:
-    path: /v2/health/liveness
-    port: http
-  periodSeconds: 10
-  failureThreshold: 45
+# Extra labels and annotations on every object, and on the pods only.
+commonLabels: {}
+commonAnnotations: {}
+podLabels: {}
+podAnnotations: {}
 
-livenessProbe:
-  httpGet:
-    path: /v2/health/liveness
-    port: http
-  periodSeconds: 10
+# Every container runs without privileges and as a non-root user.
+securityContext:
+  readOnlyRootFilesystem: true
 
-readinessProbe:
-  httpGet:
-    path: /v2/health/readiness
-    port: http
-  periodSeconds: 10
+# Probes that differ from the default, which requests /v2/health/liveness and
+# /v2/health/readiness. A probe given here replaces the default one as a whole.
+probes: {}
 
-# Extra environment, volumes and mounts. Set outbound proxy variables
-# (HTTPS_PROXY, NO_PROXY) in env, and mount trusted certificates with
-# volumes and volumeMounts.
+# Further environment variables, and existing Secrets and ConfigMaps to read
+# variables from or to mount.
 env: []
-envFrom: []
-# Name of an existing Secret whose keys become environment variables. The chart
-# only refers to it; create the Secret outside the chart.
-existingSecret: ""
+secretRefs: []
+configMapRefs: []
+
+# Further volumes, for example a writable directory:
+# - name: tmp
+#   mountPath: /tmp
+#   emptyDir:
+#     sizeLimit: 128Mi
 volumes: []
-volumeMounts: []
 
-# Init containers, and sidecars added next to the connector container.
 initContainers: []
-extraContainers: []
+sidecars: []
 
-# Set minAvailable or maxUnavailable, not both; with neither, minAvailable is 1.
-podDisruptionBudget:
-  enabled: false
-  minAvailable: null
-  maxUnavailable: null
+# Outbound proxy.
+httpProxy: ""
+httpsProxy: ""
+noProxy: ""
+
+# Trusted certificates in PEM format for TRUSTED_CERTIFICATES, as text or from a
+# key (ca.crt by default) of an existing Secret.
+trusted:
+  certificates: ""
+  existingSecret:
+    name: ""
+    key: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
 
 networkPolicy:
-  enabled: true
-  # Peers allowed to reach the connector port. The default admits the pods of the
-  # release namespace; add peers for callers in other namespaces. An empty list
-  # admits every source.
-  ingressFrom:
-    - podSelector: {}
+  enabled: false
+  # Sources admitted beside the pods of the release namespace, as NetworkPolicy peers.
+  ingressFrom: []
   # Allowed outbound traffic. null leaves it unrestricted; a list, even an empty
   # one, allows only what it lists, so add DNS and the target system.
   egress: null
 
+lifecycle:
+  terminationGracePeriodSeconds: 40
+  # Set minAvailable or maxUnavailable; with neither, minAvailable is 1.
+  podDisruptionBudget:
+    enabled: false
+
+metrics:
+  enabled: false
+  path: /v1/metrics
+  # Needs the Prometheus Operator.
+  serviceMonitor:
+    enabled: false
+
+# Registers the connector in the platform after an install and an upgrade:
+# platformUrl: http://core-service.ilm.svc.cluster.local:8080/api
+# name: [[ .Name ]]
+registration: {}
+
 nodeSelector: {}
 tolerations: []
 affinity: {}
+
+# Image of the registration job and of the pod that helm test starts.
+curl:
+  image:
+    registry: hub.omnitrustregistry.com
+    repository: ilm
+    name: curl
+    tag: 8.24.0
+    pullPolicy: IfNotPresent

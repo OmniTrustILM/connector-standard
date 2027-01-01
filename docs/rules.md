@@ -20,6 +20,20 @@ Since: 1.0.0
 
 **Fix.** Add the missing file. A connector that is installed outside Kubernetes (`spec.deployment.external` only) needs no `Dockerfile`.
 
+## LAYOUT-003
+
+Since: 1.1.0
+
+**Checks.** Nothing that `connector-check init` leaves for you to fill in is left. This rule reports a warning, not an error, for:
+
+- a value in `connector.yaml` that is one placeholder, such as `<Who publishes the connector>`;
+- a `spec.deployment.kubernetes.image` in a registry on a host reserved for examples, such as `registry.example.com`;
+- a line of `README.md` or of a `.md` page under `spec.docs.path` that is one placeholder of several words, the first with a capital letter. A placeholder inside a line of text or in a fenced code block is not reported.
+
+The operator manifest is not checked: its placeholders, such as `<NAMESPACE>`, are for the person who deploys the connector.
+
+**Fix.** Replace each placeholder, and name your own registry in the descriptor, the chart values, the operator manifest and the README.
+
 ## DOCS-001
 
 Since: 1.0.0
@@ -123,6 +137,14 @@ Since: 1.0.0
 **Checks.** Where the chart or the operator manifest sets requests or limits for a container, they equal the quantities `spec.sizing.containers` declares for that container. Only quantities that both sides set are compared: a chart or manifest that sets nothing is accepted, and so is a quantity sizing does not declare. The sizing container named `connector`, or like `metadata.id`, stands for the connector container. Other sizing containers match by name among the containers of the connector container's pod, init containers and native sidecars under `initContainers` included; containers of other workloads the chart renders are not compared. The operator manifest is compared only for the connector container.
 
 **Fix.** Change the chart values, the manifest or the sizing block so that the numbers match, or remove the value from the chart or manifest.
+
+## DEPLOY-005
+
+Since: 1.1.0
+
+**Checks.** A chart with the dependency `chart-lib` in its `Chart.yaml` defines no template whose name starts with `chart-lib.`. Helm keeps one definition of a name, so such a template replaces the one of the library without a message, and the chart no longer gets the library's fixes. The rule reads every file under the chart's `templates` directory, ignores template comments, and reports a warning, not an error. A chart that does not use `chart-lib`, or that keeps its own templates beside it, for example for a StatefulSet, has no finding.
+
+**Fix.** Rename or remove the template. Use a setting or a value of [`chart-lib`](https://github.com/OmniTrustILM/helm-common#connector-charts) for the difference, or an own template with a name of the chart.
 
 ## PROJ-001
 

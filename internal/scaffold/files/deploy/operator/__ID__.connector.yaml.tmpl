@@ -15,14 +15,30 @@ spec:
     repository: "registry.example.com/[[ .ID ]]"
     tag: "<IMAGE_TAG>"                 # e.g. a released version such as 1.0.0
     pullPolicy: IfNotPresent
+    # pullSecrets:
+    #   - <PULL_SECRET_NAME>             # only for a registry that needs a login
 
   service:
-    port: 8080
+    port: 8080                         # must equal the PORT value below
     type: ClusterIP
 
   replicas: 1
   strategy:
-    type: RollingUpdate                # or Recreate
+    type: Recreate                     # or RollingUpdate
+
+  env:
+    - name: PORT
+      value: "8080"
+    - name: LOG_LEVEL
+      value: "INFO"
+
+  # Existing Secrets, as environment variables or mounted files.
+  # secretRefs:
+  #   - name: <SECRET_NAME>
+  #     type: env                        # or volume, with mountPath
+  #     keys:
+  #       - secretKey: password
+  #         envVar: TARGET_PASSWORD
 
   resources: {}
     # We follow recommendations and general guidelines to manage resources from:
@@ -32,9 +48,11 @@ spec:
     # lines, adjust them as necessary, and remove the curly braces after 'resources'.
     # requests:
     #   cpu: 100m
-    #   memory: 256Mi
+    #   memory: 128Mi
+    #   ephemeral-storage: 128Mi
     # limits:
-    #   memory: 512Mi
+    #   memory: 256Mi
+    #   ephemeral-storage: 256Mi
 
   # Pod security context.
   securityContext:
@@ -47,17 +65,19 @@ spec:
     readiness:
       path: /v2/health/readiness
 
-  # References to existing Secrets, as environment variables or mounted files.
-  secretRefs: []
-
   # Scheduling.
   nodeSelector: {}
   tolerations: []
   affinity: {}
 
   lifecycle:
+    terminationGracePeriodSeconds: 40
     podDisruptionBudget:
       enabled: false
+
+  metrics:
+    enabled: true
+    path: /v1/metrics
 
   registration:
     name: [[ quote .Name ]]

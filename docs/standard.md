@@ -4,7 +4,7 @@ This page describes what a connector repository holds and how to describe the co
 
 This page covers how a connector repository is packaged and described, not how to write the connector. The API a connector implements is in the [API reference](https://api.otilm.com/). Its definitions and common objects are in the [interfaces](https://github.com/OmniTrustILM/interfaces) library for Java, and the [Go SDK](https://github.com/OmniTrustILM/go-sdk) provides them for Go. Platform concepts are on the [documentation site](https://docs.otilm.com/).
 
-Checked at the repository layout: LAYOUT-001 and LAYOUT-002 (single root `connector.yaml`, `README.md`, `Dockerfile` for Kubernetes). The source layout and the CI configuration are not checked.
+Checked at the repository layout: LAYOUT-001 to LAYOUT-003 (single root `connector.yaml`, `README.md`, `Dockerfile` for Kubernetes, no placeholder left). The source layout and the CI configuration are not checked.
 
 ## Starting a new connector
 
@@ -16,7 +16,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" hub.omnitrustregistry
 
 It writes the descriptor, the README, a `Dockerfile`, the three documentation pages, a Helm chart and an operator manifest, and it never overwrites a file. Then:
 
-1. Replace every `<placeholder>` and review the defaults.
+1. Replace every `<placeholder>` and the registry `registry.example.com`, and review the defaults. `check` warns about what is left (LAYOUT-003), except in the operator manifest, where the placeholders are for the person who deploys the connector. Run `helm dependency update` on the chart and commit its `Chart.lock`.
 2. Write the connector, make the `Dockerfile` build its image, and run the image.
 3. Write the capabilities from the running connector into `connector.yaml`. The probe runs in the container, so give it a URL the container can reach, for example `http://host.docker.internal:8080` for a connector published on port 8080 of the host (on Linux, add `--add-host=host.docker.internal:host-gateway`):
 
@@ -165,7 +165,7 @@ spec:
       docs: deployment.md
 ```
 
-The machine-readable definition is `schema/connector.v1.schema.json`; DESC-001 validates against it. Required fields and blocks are marked below. Beyond the schema, DESC-002 to DESC-007 check version ranges, the successor of a deprecated connector, secret bindings, the icon and sizing; PROJ-001 and PROJ-002 compare the descriptor with a running connector when you pass `--url`.
+The machine-readable definition is `schema/connector.v1.schema.json`; DESC-001 validates against it. Required fields and blocks are marked below. Beyond the schema, DESC-002 to DESC-007 check version ranges, the successor of a deprecated connector, secret bindings, the icon and sizing; LAYOUT-003 warns about placeholders; PROJ-001 and PROJ-002 compare the descriptor with a running connector when you pass `--url`.
 
 ### Format rules
 
@@ -178,7 +178,7 @@ The machine-readable definition is `schema/connector.v1.schema.json`; DESC-001 v
 | Field | Meaning |
 |---|---|
 | `id` (required) | Product id: lower-case letters, digits, `.` and `-`. Equals `connector.id` reported at `/v2/info`. |
-| `name` (required) | Display name. |
+| `name` (required) | Display name. It can differ from the name the connector reports at `/v2/info`; no rule compares them. |
 | `description` (required) | One sentence on what the connector does. |
 | `vendor` | Who publishes the connector. |
 | `license` (required) | SPDX license identifier of the connector. |
@@ -200,9 +200,9 @@ The machine-readable definition is `schema/connector.v1.schema.json`; DESC-001 v
 
 ### `spec.capabilities` (required)
 
-What the connector does, readable without running it. It is a defined projection of what the connector reports, not a copy of the response; [projection.md](projection.md) defines it.
+What the connector does, readable without running it. It is a defined projection of what the connector reports, not a copy of the response; [projection.md](projection.md) defines it. It lists every interface the connector reports, the common ones such as `info`, `health` and `metrics` included.
 
-`connector-check check --url <base url>` compares the block with the running image, and `connector-check project --url <base url> --write .` writes it from the running image. Keep what the publisher states (name, description, requirements) apart from this block, which holds observed facts only.
+`connector-check check --url <base url>` compares the block with the running image, and `connector-check project --url <base url> --write .` writes it from the running image. Writing replaces the whole block, comments inside it included; the rest of the file stays as it is. Keep what the publisher states (name, description, requirements) apart from this block, which holds observed facts only.
 
 `GET /v1` and `GET /v2/info` answer the same under every valid configuration and without credentials: they describe the connector, not an installation. Start the connector with any configuration it starts with to probe it. The probe trusts the system's certificate authorities and presents no client certificate, so a connector that serves these endpoints only over mutual TLS or with a private certificate authority cannot be probed.
 
@@ -243,7 +243,7 @@ What the connector needs to run, so the sizing calculator can include it. State 
 | `replicas` | `minimum`, at least 1, and `highAvailability`, the count recommended for high availability. |
 | `containers` | Requests and limits of one replica, one entry per container of the pod, sidecars and init containers included. Names are non-empty and distinct. |
 | `host` | For the installation outside Kubernetes (`deployment.external`): `cpu`, `memory`, `disk` and the operating system. `containers` sizes the Kubernetes deployment; a connector offered both ways sets both. |
-| `storage` | `ephemeral` and `persistent` disk needs. |
+| `storage` | `ephemeral` and `persistent` disk needs. The sizing calculator reads the ephemeral need only here, so state it also when a container has an `ephemeral-storage` request or limit. |
 | `database` | `initial` database size; only with `requirements.database: true`. |
 | `scalesWith` | What makes the need grow. |
 | `profiles` | Optional named load tiers that replace the figures above. Add one only when you measured it. |
@@ -317,11 +317,12 @@ Sensitive values never appear in Helm values, operator manifests, the descriptor
 
 ## The deploy folder
 
-Checked by connector-check: DEPLOY-001 to DEPLOY-004 (chart name, operator manifest, rendered chart, and resources against `spec.sizing`). Not checked by connector-check: the chart version, the table of configurable areas and the note on what a chart cannot do; they are requirements on how you build the chart and the manifest. DEPLOY-004 compares only the resources the chart sets: rules 1.0.0 do not require resource requests, and do not read secret defaults in the chart's values.
+Checked by connector-check: DEPLOY-001 to DEPLOY-005 (chart name, operator manifest, rendered chart, resources against `spec.sizing`, and no replaced template of `chart-lib`). Not checked by connector-check: the chart version, the table of configurable areas and the note on what a chart cannot do; they are requirements on how you build the chart and the manifest. DEPLOY-004 compares only the resources the chart sets: the rules do not require resource requests, and do not read secret defaults in the chart's values.
 
 A connector release ships its Helm chart and its operator manifest together. The operator is the recommended way to deploy; the chart stays available. The chart is versioned with the connector as the organization's [Helm chart versioning](https://github.com/OmniTrustILM/.github/blob/main/CONTRIBUTING.md#helm-chart-versioning) describes: `X.Y.Z-develop` until the release, `X.Y.Z` at the release, and `X.Y.Z-N` for a change to the chart alone.
 
 - `deploy/charts/<chart-name>/` holds a chart whose `Chart.yaml` `name` equals `chart.name` in the descriptor. A chart that declares dependencies is built with `helm dependency build` when checked; a local (`file://`) dependency must be inside the repository. The chart renders with its default values into a workload whose connector container uses the declared image and port.
+- The library chart [`chart-lib`](https://github.com/OmniTrustILM/helm-common#connector-charts) renders the objects of a connector chart and covers the table below; `init` writes a chart that uses it. It is recommended, not required. A chart that uses it may keep its own templates, for example for a StatefulSet, but does not define a template with a name of the library (DEPLOY-005).
 - `deploy/operator/<id>.connector.yaml` is a `Connector` resource of `otilm.com/v1alpha1` with the same defaults as the chart, using the declared image repository and service port. Prerequisites that are not part of it, such as a ConfigMap or a volume claim, are named in the descriptor and the docs.
 - The connector container is the main container (not one under `initContainers`) named like `metadata.id`, else like the chart, else the first.
 
@@ -442,6 +443,19 @@ docker run --rm -v "$PWD:/repo" hub.omnitrustregistry.com/ilm/connector-check:1.
 ```
 
 Add `--format json` to keep the findings as a build artifact.
+
+### Comparing with the running connector
+
+PROJ-001 and PROJ-002 run only with `--url`. In CI, start the image you built, wait until it answers, and run the check in the same network:
+
+```sh
+docker build -t connector:ci .
+docker run --detach --name connector --publish 127.0.0.1:8080:8080 connector:ci
+curl --silent --fail --retry 30 --retry-delay 2 --retry-all-errors --max-time 5 --output /dev/null http://127.0.0.1:8080/v2/info
+docker run --rm --network host -v "$PWD:/repo:ro" hub.omnitrustregistry.com/ilm/connector-check:1.0.0 check --rules 1.0.0 --url http://127.0.0.1:8080 /repo
+```
+
+Give the connector any configuration it starts with, and start what it needs for that, such as a database. A connector that serves only v1 answers at `/v1` instead of `/v2/info`. The check stops with exit code 2 when the connector does not answer. A connector that cannot run on the CI host can be checked against saved answers of `/v1` and `/v2/info` served by any web server.
 
 ## Releasing into a catalog
 

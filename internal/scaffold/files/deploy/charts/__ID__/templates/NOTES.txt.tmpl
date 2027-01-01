@@ -1,0 +1,6 @@
+[[ .ID ]] {{ .Chart.AppVersion }} is reachable inside the cluster at:
+  http://{{ include "chart-lib.connector.fullname" . | replace "." "-" }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}
+{{- if not (.Values.registration | default dict).platformUrl }}
+
+Register it in the platform with this address, or set registration.platformUrl and registration.name.
+{{- end }}
