@@ -13,8 +13,9 @@ image:
 
 replicas: 1
 
-# Rollout strategy; empty uses the Kubernetes default (RollingUpdate).
-strategy: {}
+# Rollout strategy; RollingUpdate runs two replicas for a moment.
+strategy:
+  type: Recreate
 
 service:
   type: ClusterIP

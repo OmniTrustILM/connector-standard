@@ -104,6 +104,7 @@ func TestChart(t *testing.T) {
 	t.Run("renders the defaults", func(t *testing.T) {
 		docs := renderObjects(t, chart)
 		expectOptional(t, docs, false)
+		expect(t, "strategy", dig(docs["Deployment"], "spec", "strategy"), map[string]any{"type": "Recreate"})
 		pod := dig(docs["Deployment"], "spec", "template", "spec")
 		expect(t, "automountServiceAccountToken", dig(pod, "automountServiceAccountToken"), false)
 		expect(t, "terminationGracePeriodSeconds", dig(pod, "terminationGracePeriodSeconds"), 40)

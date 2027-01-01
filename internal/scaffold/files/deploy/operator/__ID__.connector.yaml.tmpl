@@ -24,7 +24,7 @@ spec:
 
   replicas: 1
   strategy:
-    type: RollingUpdate                # or Recreate
+    type: Recreate                     # or RollingUpdate
 
   env:
     - name: PORT
